@@ -2,7 +2,7 @@
 
 All notable changes to Perlune are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.2.2] - Unreleased
+## [0.2.2] - 2026-12-20
 
 ### Added
 
