@@ -1,12 +1,16 @@
+pub mod band;
 pub mod bead;
 pub mod chart;
 pub mod color;
 pub mod convert;
 pub mod edit;
+pub mod format;
 pub mod language;
 pub mod library;
+pub mod mask;
 pub mod pattern;
 pub mod photo;
 pub mod project;
+pub mod rebuild;
 pub mod stitchable;
 pub mod weave;

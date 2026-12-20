@@ -1,0 +1,203 @@
+use std::path::Path;
+
+use image::{Rgba, RgbaImage};
+use perlune_core::bead::{Bead, catalog, find_in_catalog};
+use perlune_core::color::delta_e;
+use perlune_core::pattern::{Pattern, Slot};
+use perlune_core::rebuild::{estimate, rebuild};
+use perlune_core::weave::{Cell, Grid, Technique};
+use perlune_export::render_beads;
+
+const CODES: [&str; 5] = ["DB0010", "DB0200", "DB0723", "DB0724", "DB0651"];
+
+fn beads(codes: &[&str]) -> Vec<Bead> {
+    codes
+        .iter()
+        .map(|code| find_in_catalog(code).unwrap().clone())
+        .collect()
+}
+
+fn known_work(technique: Technique) -> Pattern {
+    let grid = Grid::new(technique, 13, 18).unwrap();
+    let (width, height) = grid.size_mm();
+    let slots = grid
+        .cells()
+        .map(|cell| {
+            let (x, y) = grid.bead_rect_mm(cell).center();
+            let (u, v) = (x / width - 0.5, y / height - 0.5);
+            let slot: Slot = match () {
+                () if v < -0.28 => 2,
+                () if v < -0.16 => 1,
+                () if u.abs() > 0.3 => 0,
+                () if v.abs() < 0.06 && u.abs() < 0.12 => 4,
+                () if v > 0.3 => 3,
+                () => 1,
+            };
+            let is_outside = technique == Technique::BrickStitch && u.hypot(v) > 0.56;
+            (!is_outside).then_some(slot)
+        })
+        .collect();
+    Pattern::new(grid, beads(&CODES), slots).unwrap()
+}
+
+fn photographed(pattern: &Pattern, degrees: f32, pixels_per_mm: f32, noise: f32) -> RgbaImage {
+    const MARGIN: f32 = 1.25;
+    let flat = render_beads(pattern, pixels_per_mm).unwrap();
+    let (width, height) = (flat.width() as f32, flat.height() as f32);
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let visible = |x: i32, y: i32| {
+        (0..flat.width() as i32).contains(&x)
+            && (0..flat.height() as i32).contains(&y)
+            && flat.get_pixel(x as u32, y as u32)[3] > 128
+    };
+    RgbaImage::from_fn((width * MARGIN) as u32, (height * MARGIN) as u32, |x, y| {
+        let (dx, dy) = (
+            x as f32 - width * MARGIN / 2.0,
+            y as f32 - height * MARGIN / 2.0,
+        );
+        let source_x = (dx * cos + dy * sin + width / 2.0) as i32;
+        let source_y = (-dx * sin + dy * cos + height / 2.0) as i32;
+        let grain = (((x * 7919 + y * 104_729) % 101) as f32 / 50.0 - 1.0) * noise;
+        let light = 0.88 + 0.12 * (x as f32 / width);
+        if visible(source_x, source_y) {
+            let pixel = flat.get_pixel(source_x as u32, source_y as u32);
+            let tone = |channel: u8| (f32::from(channel) * light + grain).clamp(0.0, 255.0) as u8;
+            return Rgba([tone(pixel[0]), tone(pixel[1]), tone(pixel[2]), 255]);
+        }
+        let is_gap = [(-3, 0), (3, 0), (0, -3), (0, 3)]
+            .into_iter()
+            .any(|(ox, oy)| visible(source_x + ox, source_y + oy));
+        if is_gap {
+            Rgba([38, 34, 36, 255])
+        } else {
+            Rgba([0, 0, 0, 0])
+        }
+    })
+}
+
+fn bead_at(pattern: &Pattern, row: i32, half_column: i32) -> Option<&Bead> {
+    let row = usize::try_from(row).ok()?;
+    let column = half_column - i32::from(pattern.grid().is_shifted(row));
+    if column < 0 || column % 2 != 0 {
+        return None;
+    }
+    let cell = Cell::new(row, (column / 2) as usize);
+    pattern.slot_at(cell).map(|slot| pattern.bead(slot))
+}
+
+fn agreement(expected: &Pattern, found: &Pattern) -> f32 {
+    let grid = expected.grid();
+    let offsets = (-2..=2).flat_map(|row| (-4..=4).map(move |half| (row, half)));
+    offsets
+        .map(|(row_offset, half_offset)| {
+            let same = grid
+                .cells()
+                .filter(|cell| {
+                    let row = cell.row as i32;
+                    let half = cell.column as i32 * 2 + i32::from(grid.is_shifted(cell.row));
+                    let wanted = bead_at(expected, row, half);
+                    let read = bead_at(found, row + row_offset, half + half_offset);
+                    match (wanted, read) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => delta_e(a.color.to_lab(), b.color.to_lab()) < 20.0,
+                        _ => false,
+                    }
+                })
+                .count();
+            same as f32 / grid.len() as f32
+        })
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_photographed_work_is_read_back() {
+    for technique in [Technique::BrickStitch, Technique::Loom] {
+        let work = known_work(technique);
+        let smallest_readable = match technique {
+            Technique::BrickStitch => 10.0,
+            Technique::Loom => 14.0,
+        };
+        for (degrees, scale, noise) in [
+            (0.0, 14.0, 0.0),
+            (4.0, 14.0, 12.0),
+            (-7.0, smallest_readable, 8.0),
+        ] {
+            let photo = photographed(&work, degrees, scale, noise);
+            let found = estimate(&photo).expect("a lattice is found");
+            println!("{technique:?} {degrees} {found:?}");
+            assert_eq!(found.lattice.technique, technique);
+            assert!((found.lattice.tilt_degrees - degrees).abs() < 1.2);
+            let rebuilt = rebuild(&photo, &found.lattice, &beads(&CODES), 6).unwrap();
+            let agreement = agreement(&work, &rebuilt.pattern);
+            println!("agreement {agreement:.3}");
+            assert!(agreement > 0.95, "{technique:?} {degrees}: {agreement}");
+        }
+    }
+}
+
+#[test]
+fn plain_pictures_give_no_confident_lattice() {
+    let gradient = RgbaImage::from_fn(300, 300, |x, y| {
+        Rgba([(x / 2) as u8, (y / 2) as u8, 120, 255])
+    });
+    assert!(estimate(&gradient).is_none_or(|found| found.confidence < 0.12));
+    assert!(estimate(&RgbaImage::new(200, 200)).is_none());
+}
+
+fn hand_drawn_chart(folder: &Path) -> Pattern {
+    let references = [
+        ('R', "DB0683"),
+        ('W', "DB0200"),
+        ('N', "DB0010"),
+        ('O', "DB0651"),
+        ('P', "DB2116"),
+        ('G', "DB1833"),
+    ];
+    let drawing = std::fs::read_to_string(folder.join("pingouin.txt")).unwrap();
+    let rows: Vec<&str> = drawing.lines().collect();
+    let grid = Grid::new(Technique::BrickStitch, rows[0].len(), rows.len()).unwrap();
+    let slots = rows
+        .concat()
+        .chars()
+        .map(|letter| {
+            references
+                .iter()
+                .position(|&(known, _)| known == letter)
+                .map(|slot| slot as Slot)
+        })
+        .collect();
+    Pattern::new(grid, beads(&references.map(|(_, code)| code)), slots).unwrap()
+}
+
+#[test]
+#[ignore = "needs the private reference photo"]
+fn the_real_penguin_is_compared_with_its_hand_drawn_chart() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../prive");
+    let photo = image::open(folder.join("pingouin-detoure.png"))
+        .unwrap()
+        .into_rgba8();
+    let found = estimate(&photo).expect("a lattice is found");
+    println!("{found:?}");
+    let chart = hand_drawn_chart(&folder);
+    let sources = [
+        ("perles", chart.palette().to_vec()),
+        ("catalogue", catalog().to_vec()),
+    ];
+    for (name, available) in sources {
+        let rebuilt = rebuild(&photo, &found.lattice, &available, 7).unwrap();
+        println!(
+            "{name}: {} beads, {}x{}, doubtful {}, realigned {:?}, agreement {:.3}",
+            rebuilt.pattern.bead_count(),
+            rebuilt.pattern.grid().columns(),
+            rebuilt.pattern.grid().rows(),
+            rebuilt.doubtful.len(),
+            rebuilt.realigned_rows,
+            agreement(&chart, &rebuilt.pattern)
+        );
+        render_beads(&rebuilt.pattern, 20.0)
+            .unwrap()
+            .save(folder.join(format!("pingouin-reconstruit-{name}.png")))
+            .unwrap();
+    }
+    assert_eq!(found.lattice.technique, Technique::BrickStitch);
+}

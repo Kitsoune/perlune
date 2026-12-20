@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ops::RangeInclusive;
 
 use crate::pattern::{Pattern, Slot};
@@ -35,27 +35,22 @@ fn check_brick(grid: &Grid, beads: &[Option<Slot>]) -> Vec<Issue> {
     let Some(base) = starting_row_of(grid, beads) else {
         return Vec::new();
     };
+    let attachments = attach_segments(grid, beads, base);
     let mut loose = Vec::new();
     let mut overhanging = Vec::new();
-    for (previous, row) in working_order(grid, base) {
-        for segment in segments(grid, beads, row) {
-            let first = *segment.start();
-            let cells = segment.map(|column| Cell::new(row, column));
-            let bridged: Vec<bool> = cells
-                .clone()
-                .map(|cell| has_bridge(grid, beads, cell, previous))
-                .collect();
-            if bridged.contains(&true) {
-                overhanging
-                    .extend(wide_overhang(&bridged).map(|offset| Cell::new(row, first + offset)));
-            } else {
-                loose.extend(cells);
-            }
+    for attachment in &attachments {
+        match attachment.previous {
+            Some(previous) => overhanging.extend(overhang_of(grid, beads, attachment, previous)),
+            None if attachment.is_attached => {}
+            None => loose.extend(attachment.cells()),
         }
     }
-    let split: Vec<_> = (0..grid.rows())
-        .filter(|&row| segments(grid, beads, row).len() > 1)
+    let mut split: Vec<usize> = attachments
+        .chunk_by(|a, b| a.row == b.row)
+        .filter(|segments| segments.len() > 1)
+        .map(|segments| segments[0].row)
         .collect();
+    split.dedup();
 
     let mut issues = Vec::new();
     if !loose.is_empty() {
@@ -68,6 +63,82 @@ fn check_brick(grid: &Grid, beads: &[Option<Slot>]) -> Vec<Issue> {
         issues.push(Issue::SplitRows(split));
     }
     issues
+}
+
+struct Attachment {
+    row: usize,
+    columns: RangeInclusive<usize>,
+    is_attached: bool,
+    previous: Option<usize>,
+}
+
+impl Attachment {
+    fn cells(&self) -> impl Iterator<Item = Cell> + use<> {
+        let row = self.row;
+        self.columns
+            .clone()
+            .map(move |column| Cell::new(row, column))
+    }
+}
+
+fn attach_segments(grid: &Grid, beads: &[Option<Slot>], base: usize) -> Vec<Attachment> {
+    let mut attachments: Vec<Attachment> = (0..grid.rows())
+        .flat_map(|row| {
+            segments(grid, beads, row)
+                .into_iter()
+                .map(move |columns| Attachment {
+                    row,
+                    columns,
+                    is_attached: false,
+                    previous: None,
+                })
+        })
+        .collect();
+    let longest = (0..attachments.len())
+        .filter(|&index| attachments[index].row == base)
+        .max_by_key(|&index| attachments[index].columns.clone().count());
+    let mut pending: VecDeque<usize> = longest.into_iter().collect();
+    if let Some(start) = longest {
+        attachments[start].is_attached = true;
+    }
+    while let Some(holder) = pending.pop_front() {
+        for next in 0..attachments.len() {
+            let is_neighbor = attachments[next].row.abs_diff(attachments[holder].row) == 1;
+            if is_neighbor
+                && !attachments[next].is_attached
+                && holds(grid, &attachments[holder], &attachments[next])
+            {
+                attachments[next].is_attached = true;
+                attachments[next].previous = Some(attachments[holder].row);
+                pending.push_back(next);
+            }
+        }
+    }
+    attachments
+}
+
+fn holds(grid: &Grid, holder: &Attachment, next: &Attachment) -> bool {
+    next.cells().any(|cell| {
+        supports(grid, cell, holder.row)
+            .into_iter()
+            .all(|support| support.is_some_and(|bead| holder.columns.contains(&bead.column)))
+    })
+}
+
+fn overhang_of(
+    grid: &Grid,
+    beads: &[Option<Slot>],
+    attachment: &Attachment,
+    previous: usize,
+) -> Vec<Cell> {
+    let cells: Vec<Cell> = attachment.cells().collect();
+    let bridged: Vec<bool> = cells
+        .iter()
+        .map(|&cell| has_bridge(grid, beads, cell, previous))
+        .collect();
+    wide_overhang(&bridged)
+        .map(|offset| cells[offset])
+        .collect()
 }
 
 fn wide_overhang(bridged: &[bool]) -> impl Iterator<Item = usize> + '_ {
@@ -94,12 +165,6 @@ fn starting_row_of(grid: &Grid, beads: &[Option<Slot>]) -> Option<usize> {
         })
         .max()
         .map(|(_, std::cmp::Reverse(row))| row)
-}
-
-fn working_order(grid: &Grid, base: usize) -> impl Iterator<Item = (usize, usize)> + use<> {
-    let downward = (base + 1..grid.rows()).map(|row| (row - 1, row));
-    let upward = (0..base).rev().map(|row| (row + 1, row));
-    downward.chain(upward)
 }
 
 fn segments(grid: &Grid, beads: &[Option<Slot>], row: usize) -> Vec<RangeInclusive<usize>> {
@@ -150,17 +215,22 @@ pub(crate) fn make_stitchable(grid: &Grid, beads: &mut [Option<Slot>]) {
     }
     keep_largest_piece(grid, beads);
     fill_single_gaps(grid, beads);
-    let Some(base) = starting_row_of(grid, beads) else {
-        return;
-    };
-    for (previous, row) in working_order(grid, base) {
-        for segment in segments(grid, beads, row) {
-            let cells: Vec<_> = segment.map(|column| Cell::new(row, column)).collect();
-            let attached = cells
-                .iter()
-                .any(|&cell| has_bridge(grid, beads, cell, previous));
-            if !attached && !thicken_support(grid, beads, &cells, previous) {
-                for index in cells.into_iter().filter_map(|cell| grid.index(cell)) {
+    while let Some(base) = starting_row_of(grid, beads) {
+        let attachments = attach_segments(grid, beads, base);
+        let (attached, loose): (Vec<&Attachment>, Vec<&Attachment>) = attachments
+            .iter()
+            .partition(|attachment| attachment.is_attached);
+        if loose.is_empty() {
+            return;
+        }
+        let missing = loose
+            .iter()
+            .find_map(|attachment| missing_support(grid, beads, attachment, &attached));
+        match missing {
+            Some((index, slot)) => beads[index] = Some(slot),
+            None => {
+                let cells = loose.iter().flat_map(|attachment| attachment.cells());
+                for index in cells.filter_map(|cell| grid.index(cell)) {
                     beads[index] = None;
                 }
             }
@@ -168,25 +238,28 @@ pub(crate) fn make_stitchable(grid: &Grid, beads: &mut [Option<Slot>]) {
     }
 }
 
-fn thicken_support(
+fn missing_support(
     grid: &Grid,
-    beads: &mut [Option<Slot>],
-    cells: &[Cell],
-    previous: usize,
-) -> bool {
-    for &cell in cells {
-        let [Some(left), Some(right)] = supports(grid, cell, previous) else {
-            continue;
-        };
-        for (present, missing) in [(left, right), (right, left)] {
-            if let (Some(slot), Some(index)) = (slot_at(grid, beads, present), grid.index(missing))
-            {
-                beads[index] = Some(slot);
-                return true;
-            }
-        }
-    }
-    false
+    beads: &[Option<Slot>],
+    loose: &Attachment,
+    attached: &[&Attachment],
+) -> Option<(usize, Slot)> {
+    let holders = attached
+        .iter()
+        .filter(|holder| holder.row.abs_diff(loose.row) == 1);
+    holders
+        .flat_map(|holder| loose.cells().map(move |cell| (holder, cell)))
+        .find_map(|(holder, cell)| {
+            let [Some(left), Some(right)] = supports(grid, cell, holder.row) else {
+                return None;
+            };
+            [(left, right), (right, left)]
+                .into_iter()
+                .filter(|(present, _)| holder.columns.contains(&present.column))
+                .find_map(|(present, missing)| {
+                    Some((grid.index(missing)?, slot_at(grid, beads, present)?))
+                })
+        })
 }
 
 fn fill_single_gaps(grid: &Grid, beads: &mut [Option<Slot>]) {
@@ -219,7 +292,7 @@ pub(crate) fn majority_slot(grid: &Grid, beads: &[Option<Slot>], cell: Cell) -> 
         .map(|(slot, _)| slot)
 }
 
-fn keep_largest_piece(grid: &Grid, beads: &mut [Option<Slot>]) {
+pub(crate) fn keep_largest_piece(grid: &Grid, beads: &mut [Option<Slot>]) {
     let mut piece_of = vec![None; beads.len()];
     let mut sizes = Vec::new();
     for (index, cell) in grid.cells().enumerate() {
@@ -291,6 +364,17 @@ mod tests {
     fn a_bead_resting_on_a_single_bead_has_no_thread_to_hold_it() {
         let chimney = brick(5, &["..#..", ".#..", ".####"]);
         assert_eq!(check(&chimney), [Issue::LooseBeads(vec![Cell::new(0, 2)])]);
+    }
+
+    #[test]
+    fn parts_hanging_from_above_are_stitched_downwards() {
+        let pompom = brick(
+            8,
+            &[
+                "..#####.", "######.", "##.####.", "##.####", "##.#####", "...####",
+            ],
+        );
+        assert_eq!(check(&pompom), [Issue::SplitRows(vec![2, 3, 4])]);
     }
 
     #[test]

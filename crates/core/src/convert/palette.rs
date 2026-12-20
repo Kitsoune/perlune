@@ -4,18 +4,27 @@ use rayon::prelude::*;
 
 use crate::color::{Lab, delta_e};
 
-const GROUP_SIZE: f32 = 3.0;
-const RARE_COLOR_BOOST: f32 = 0.7;
 const REFINEMENT_ROUNDS: usize = 3;
 
-struct Costs {
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Selection {
+    pub max_colors: usize,
+    pub smallest_gain: f32,
+    pub rare_color_boost: f32,
+    pub separation: f32,
+    pub group_size: f32,
+}
+
+struct Costs<'a> {
+    candidates: &'a [Lab],
+    separation: f32,
     weights: Vec<f32>,
     by_candidate: Vec<Vec<f32>>,
 }
 
-impl Costs {
-    fn new(targets: &[Lab], candidates: &[Lab]) -> Self {
-        let groups = group_similar(targets);
+impl<'a> Costs<'a> {
+    fn new(targets: &[Lab], candidates: &'a [Lab], selection: &Selection) -> Self {
+        let groups = group_similar(targets, selection);
         let by_candidate = candidates
             .par_iter()
             .map(|&candidate| {
@@ -26,6 +35,8 @@ impl Costs {
             })
             .collect();
         Self {
+            candidates,
+            separation: selection.separation,
             weights: groups.into_iter().map(|(_, weight)| weight).collect(),
             by_candidate,
         }
@@ -43,9 +54,18 @@ impl Costs {
     fn best_addition(&self, current: &[f32], chosen: &[usize]) -> Option<(usize, f32)> {
         (0..self.by_candidate.len())
             .into_par_iter()
-            .filter(|candidate| !chosen.contains(candidate))
+            .filter(|&candidate| self.is_distinct(candidate, chosen))
             .map(|candidate| (candidate, self.total_with(current, candidate)))
             .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+    }
+
+    fn is_distinct(&self, candidate: usize, chosen: &[usize]) -> bool {
+        chosen.iter().all(|&other| {
+            other != candidate
+                && (self.separation <= 0.0
+                    || delta_e(self.candidates[other], self.candidates[candidate])
+                        >= self.separation)
+        })
     }
 
     fn nearest_costs(&self, chosen: impl Iterator<Item = usize>) -> Vec<f32> {
@@ -63,10 +83,11 @@ impl Costs {
     }
 }
 
-fn group_similar(targets: &[Lab]) -> Vec<(Lab, f32)> {
+fn group_similar(targets: &[Lab], selection: &Selection) -> Vec<(Lab, f32)> {
     let mut groups: HashMap<[i32; 3], (Lab, f32)> = HashMap::new();
     for &target in targets {
-        let key = [target.l, target.a, target.b].map(|value| (value / GROUP_SIZE).round() as i32);
+        let key = [target.l, target.a, target.b]
+            .map(|value| (value / selection.group_size).round() as i32);
         let (sum, count) = groups.entry(key).or_default();
         *sum = sum.plus(target, 1.0);
         *count += 1.0;
@@ -78,31 +99,26 @@ fn group_similar(targets: &[Lab]) -> Vec<(Lab, f32)> {
         .map(|(_, (sum, count))| {
             (
                 Lab::default().plus(sum, 1.0 / count),
-                count.powf(RARE_COLOR_BOOST),
+                count.powf(selection.rare_color_boost),
             )
         })
         .collect()
 }
 
-pub(super) fn choose(
-    targets: &[Lab],
-    candidates: &[Lab],
-    max_colors: usize,
-    smallest_gain: f32,
-) -> Vec<usize> {
-    if targets.is_empty() || candidates.is_empty() || max_colors == 0 {
+pub(super) fn choose(targets: &[Lab], candidates: &[Lab], selection: &Selection) -> Vec<usize> {
+    if targets.is_empty() || candidates.is_empty() || selection.max_colors == 0 {
         return Vec::new();
     }
-    let costs = Costs::new(targets, candidates);
+    let costs = Costs::new(targets, candidates, selection);
     let mut chosen = Vec::new();
     let mut current = vec![f32::MAX; costs.weights.len()];
     let mut gap = f32::MAX;
-    while chosen.len() < max_colors {
+    while chosen.len() < selection.max_colors {
         let Some((candidate, total)) = costs.best_addition(&current, &chosen) else {
             break;
         };
         let new_gap = costs.average_gap(total);
-        if !chosen.is_empty() && gap - new_gap < smallest_gain {
+        if !chosen.is_empty() && gap - new_gap < selection.smallest_gain {
             break;
         }
         gap = new_gap;
@@ -113,18 +129,19 @@ pub(super) fn choose(
     chosen
 }
 
-fn refine(costs: &Costs, chosen: &mut [usize]) {
+fn refine(costs: &Costs<'_>, chosen: &mut [usize]) {
     for _ in 0..REFINEMENT_ROUNDS {
         let mut improved = false;
         for position in 0..chosen.len() {
-            let others = chosen
+            let others: Vec<usize> = chosen
                 .iter()
                 .enumerate()
                 .filter(|&(other, _)| other != position)
-                .map(|(_, &candidate)| candidate);
-            let without = costs.nearest_costs(others);
+                .map(|(_, &candidate)| candidate)
+                .collect();
+            let without = costs.nearest_costs(others.iter().copied());
             let total = costs.total_with(&without, chosen[position]);
-            if let Some((candidate, better)) = costs.best_addition(&without, chosen)
+            if let Some((candidate, better)) = costs.best_addition(&without, &others)
                 && better < total * 0.999
             {
                 chosen[position] = candidate;
@@ -141,6 +158,16 @@ fn refine(costs: &Costs, chosen: &mut [usize]) {
 mod tests {
     use super::*;
     use crate::color::Rgb;
+
+    fn selection(max_colors: usize, smallest_gain: f32) -> Selection {
+        Selection {
+            max_colors,
+            smallest_gain,
+            rare_color_boost: 0.7,
+            separation: 0.0,
+            group_size: 3.0,
+        }
+    }
 
     fn labs(colors: &[(u8, u8, u8)]) -> Vec<Lab> {
         colors
@@ -160,7 +187,7 @@ mod tests {
             (128, 128, 128),
         ]);
         let targets = [vec![candidates[2]; 40], vec![candidates[4]; 5]].concat();
-        let mut chosen = choose(&targets, &candidates, 6, 0.1);
+        let mut chosen = choose(&targets, &candidates, &selection(6, 0.1));
         chosen.sort_unstable();
         assert_eq!(chosen, [2, 4]);
     }
@@ -171,12 +198,12 @@ mod tests {
             .map(|step| Rgb::new(step * 6, 255 - step * 6, 120).to_lab())
             .collect();
         for budget in 1..=8 {
-            let chosen = choose(&candidates, &candidates, budget, 0.0);
+            let chosen = choose(&candidates, &candidates, &selection(budget, 0.0));
             assert_eq!(chosen.len(), budget);
         }
-        assert!(choose(&candidates, &candidates, 0, 0.0).is_empty());
-        assert!(choose(&candidates, &[], 5, 0.0).is_empty());
-        assert!(choose(&[], &candidates, 5, 0.0).is_empty());
+        assert!(choose(&candidates, &candidates, &selection(0, 0.0)).is_empty());
+        assert!(choose(&candidates, &[], &selection(5, 0.0)).is_empty());
+        assert!(choose(&[], &candidates, &selection(5, 0.0)).is_empty());
     }
 
     #[test]
@@ -192,6 +219,24 @@ mod tests {
             })
             .collect();
         targets.extend(vec![Rgb::new(215, 25, 35).to_lab(); 20]);
-        assert!(choose(&targets, &candidates, 6, 0.0).contains(&26));
+        assert!(choose(&targets, &candidates, &selection(6, 0.0)).contains(&26));
+    }
+
+    #[test]
+    fn separation_keeps_chosen_beads_clearly_different() {
+        let candidates: Vec<_> = (0..=25)
+            .map(|step| Rgb::new(step * 10, step * 10, step * 10).to_lab())
+            .collect();
+        let strict = Selection {
+            separation: 20.0,
+            ..selection(8, 0.0)
+        };
+        let chosen = choose(&candidates, &candidates, &strict);
+        assert!(chosen.len() >= 3);
+        for (position, &first) in chosen.iter().enumerate() {
+            for &second in &chosen[position + 1..] {
+                assert!(delta_e(candidates[first], candidates[second]) >= 20.0);
+            }
+        }
     }
 }

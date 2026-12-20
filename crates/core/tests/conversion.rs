@@ -96,7 +96,7 @@ fn flat_drawings_come_out_bead_for_bead() {
             &image,
             grid,
             &available,
-            &Recipe::preset(Style::Faithful, 8),
+            &Recipe::preset(Style::Detailed, 8),
         )
         .unwrap()
         .pattern;
@@ -130,7 +130,7 @@ fn the_color_limit_is_never_exceeded() {
     for technique in TECHNIQUES {
         for max_colors in [1, 2, 5, 12] {
             let grid = grid_for(technique, 40, &image);
-            let recipe = Recipe::preset(Style::Faithful, max_colors);
+            let recipe = Recipe::preset(Style::Detailed, max_colors);
             let pattern = convert(&image, grid, catalog(), &recipe).unwrap().pattern;
             assert!(pattern.usage().len() <= max_colors);
         }
@@ -141,13 +141,33 @@ fn the_color_limit_is_never_exceeded() {
 fn simplified_uses_fewer_colors_and_larger_areas_than_faithful() {
     let image = portrait(600, 600);
     for technique in TECHNIQUES {
-        let faithful = run(&image, technique, 60, Style::Faithful);
-        let simplified = run(&image, technique, 60, Style::Simplified);
+        let faithful = run(&image, technique, 60, Style::Detailed);
+        let simplified = run(&image, technique, 60, Style::Colors);
         assert!(simplified.pattern.usage().len() < faithful.pattern.usage().len());
         assert!(color_changes(&simplified.pattern) < color_changes(&faithful.pattern));
-        assert!(faithful.color_gap <= simplified.color_gap);
-        assert!(faithful.color_gap < 6.0, "{}", faithful.color_gap);
+        let faithful_gap = picture_gap(&image, &faithful.pattern);
+        assert!(faithful_gap < picture_gap(&image, &simplified.pattern));
+        assert!(faithful_gap < 8.0, "{faithful_gap}");
     }
+}
+
+fn picture_gap(image: &RgbaImage, pattern: &Pattern) -> f32 {
+    let grid = pattern.grid();
+    let (width_mm, height_mm) = grid.size_mm();
+    let gaps: Vec<f32> = grid
+        .cells()
+        .filter_map(|cell| {
+            let (x, y) = grid.bead_rect_mm(cell).center();
+            let pixel = image.get_pixel(
+                (x / width_mm * image.width() as f32) as u32,
+                (y / height_mm * image.height() as f32) as u32,
+            );
+            let source = Rgb::new(pixel[0], pixel[1], pixel[2]).to_lab();
+            let bead = pattern.bead(pattern.slot_at(cell)?);
+            Some(delta_e(source, bead.color.to_lab()))
+        })
+        .collect();
+    gaps.iter().sum::<f32>() / gaps.len() as f32
 }
 
 fn color_changes(pattern: &Pattern) -> usize {
@@ -159,18 +179,30 @@ fn color_changes(pattern: &Pattern) -> usize {
 }
 
 #[test]
-fn eyes_stay_dark_in_every_style() {
+fn both_eyes_survive_when_recognition_matters() {
     let image = portrait(600, 600);
     for technique in TECHNIQUES {
-        for style in Style::PRESETS {
-            let pattern = run(&image, technique, 50, style).pattern;
-            let (width_mm, height_mm) = pattern.grid().size_mm();
-            let eye = pattern
-                .grid()
-                .cell_at_mm(width_mm * 0.38, height_mm * 0.42)
-                .unwrap();
-            let bead = pattern.bead(pattern.slot_at(eye).unwrap());
-            assert!(bead.color.to_lab().l < 30.0, "{technique:?} {style:?}");
+        for columns in [12, 15, 24, 50] {
+            let pattern = run(&image, technique, columns, Style::Recognition).pattern;
+            let grid = pattern.grid();
+            let middle = grid.size_mm().0 / 2.0;
+            let (left, right): (Vec<Cell>, Vec<Cell>) = grid
+                .cells()
+                .filter(|&cell| {
+                    let bead = pattern.bead(pattern.slot_at(cell).unwrap());
+                    bead.color.to_lab().l < 25.0
+                })
+                .partition(|&cell| grid.bead_rect_mm(cell).center().0 < middle);
+            assert!(!left.is_empty(), "{technique:?} {columns}");
+            let (smaller, larger) = (left.len().min(right.len()), left.len().max(right.len()));
+            assert!(
+                smaller * 3 >= larger * 2,
+                "{technique:?} {columns}: {smaller} and {larger}"
+            );
+            for cell in left.iter().chain(&right) {
+                let height = cell.row as f32 / grid.rows() as f32;
+                assert!((0.2..0.65).contains(&height), "{technique:?} {columns}");
+            }
         }
     }
 }
@@ -178,8 +210,8 @@ fn eyes_stay_dark_in_every_style() {
 #[test]
 fn the_two_techniques_are_converted_separately() {
     let image = portrait(400, 400);
-    let brick = run(&image, Technique::BrickStitch, 40, Style::Faithful).pattern;
-    let loom = run(&image, Technique::Loom, 40, Style::Faithful).pattern;
+    let brick = run(&image, Technique::BrickStitch, 40, Style::Detailed).pattern;
+    let loom = run(&image, Technique::Loom, 40, Style::Detailed).pattern;
     assert_ne!(brick.grid().rows(), loom.grid().rows());
     assert_ne!(brick.beads().len(), loom.beads().len());
     let ratio = |pattern: &Pattern| {
@@ -209,7 +241,7 @@ fn transparent_areas_stay_empty_in_brick_stitch_and_remain_stitchable() {
         &star_on_transparency(),
         Technique::BrickStitch,
         40,
-        Style::Faithful,
+        Style::Detailed,
     )
     .pattern;
     assert!(pattern.slot_at(Cell::new(0, 0)).is_none());
@@ -227,14 +259,14 @@ fn transparent_areas_are_filled_with_the_background_bead_on_a_loom() {
     let background = find_in_catalog("DB0010").unwrap().clone();
     let recipe = Recipe {
         background: Some(background.clone()),
-        ..Recipe::preset(Style::Faithful, 6)
+        ..Recipe::preset(Style::Detailed, 6)
     };
     let pattern = convert(&image, grid, catalog(), &recipe).unwrap().pattern;
     assert!(check(&pattern).is_empty());
     let corner = pattern.slot_at(Cell::new(0, 0)).unwrap();
     assert_eq!(pattern.bead(corner), &background);
 
-    let automatic = run(&image, Technique::Loom, 40, Style::Faithful).pattern;
+    let automatic = run(&image, Technique::Loom, 40, Style::Detailed).pattern;
     let corner = automatic.slot_at(Cell::new(0, 0)).unwrap();
     assert!(automatic.bead(corner).color.to_lab().l > 90.0);
 }
@@ -242,7 +274,7 @@ fn transparent_areas_are_filled_with_the_background_bead_on_a_loom() {
 #[test]
 fn empty_stock_and_invisible_images_are_explained() {
     let grid = Grid::new(Technique::Loom, 10, 10).unwrap();
-    let recipe = Recipe::preset(Style::Faithful, 8);
+    let recipe = Recipe::preset(Style::Detailed, 8);
     let image = portrait(20, 20);
     assert_eq!(
         convert(&image, grid, &[], &recipe),
@@ -260,7 +292,7 @@ fn tiny_and_stretched_images_still_convert() {
         for (width, height) in [(1, 1), (2, 3), (1, 500), (500, 1)] {
             let image = portrait(width, height);
             let grid = Grid::new(technique, 30, 30).unwrap();
-            let recipe = Recipe::preset(Style::Faithful, 8);
+            let recipe = Recipe::preset(Style::Detailed, 8);
             let pattern = convert(&image, grid, catalog(), &recipe).unwrap().pattern;
             assert_eq!(pattern.bead_count(), grid.len());
         }
@@ -271,7 +303,7 @@ fn tiny_and_stretched_images_still_convert() {
 fn changing_the_palette_changes_the_references_but_not_the_shape() {
     let image = star_on_transparency();
     let grid = grid_for(Technique::BrickStitch, 40, &image);
-    let recipe = Recipe::preset(Style::Faithful, 8);
+    let recipe = Recipe::preset(Style::Detailed, 8);
     let red = convert(&image, grid, &beads(&["DB0723"]), &recipe)
         .unwrap()
         .pattern;
@@ -291,7 +323,7 @@ fn dithering_is_opt_in_and_stays_within_the_palette() {
     let stock = beads(&["DB0010", "DB0200"]);
     for technique in TECHNIQUES {
         let grid = grid_for(technique, 40, &image);
-        let plain = Recipe::preset(Style::Faithful, 8);
+        let plain = Recipe::preset(Style::Detailed, 8);
         let mut dithered = plain.clone();
         dithered.style = Style::Custom;
         dithered.tuning.dithering = 1.0;
@@ -306,8 +338,8 @@ fn dithering_is_opt_in_and_stays_within_the_palette() {
 fn conversion_is_deterministic() {
     let image = portrait(300, 200);
     for technique in TECHNIQUES {
-        let first = run(&image, technique, 50, Style::Faithful);
-        assert_eq!(first, run(&image, technique, 50, Style::Faithful));
+        let first = run(&image, technique, 50, Style::Detailed);
+        assert_eq!(first, run(&image, technique, 50, Style::Detailed));
     }
 }
 
@@ -315,7 +347,7 @@ fn conversion_is_deterministic() {
 fn colors_match_their_references_after_conversion() {
     let image = portrait(300, 300);
     for technique in TECHNIQUES {
-        let pattern = run(&image, technique, 40, Style::Faithful).pattern;
+        let pattern = run(&image, technique, 40, Style::Detailed).pattern;
         for bead in pattern.palette() {
             let reference = find_in_catalog(&bead.code).unwrap();
             assert!(delta_e(bead.color.to_lab(), reference.color.to_lab()) < f32::EPSILON);
@@ -329,7 +361,7 @@ fn the_largest_patterns_convert_in_reasonable_time() {
     for technique in TECHNIQUES {
         let grid = Grid::new(technique, 400, 400).unwrap();
         let started = Instant::now();
-        let recipe = Recipe::preset(Style::Faithful, 30);
+        let recipe = Recipe::preset(Style::Detailed, 30);
         let pattern = convert(&image, grid, catalog(), &recipe).unwrap().pattern;
         println!("{technique:?} 400 x 400: {:?}", started.elapsed());
         assert_eq!(pattern.bead_count(), grid.len());

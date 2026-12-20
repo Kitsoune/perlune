@@ -8,6 +8,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::color::{Lab, Rgb};
+use crate::mask::Mask;
 
 pub const WORKING_SIDE: u32 = 1600;
 
@@ -46,7 +47,6 @@ pub struct Adjustments {
     pub crop: Crop,
     pub brightness: f32,
     pub contrast: f32,
-    pub background_tolerance: Option<f32>,
 }
 
 impl Default for Adjustments {
@@ -55,7 +55,6 @@ impl Default for Adjustments {
             crop: Crop::FULL,
             brightness: 0.0,
             contrast: 0.0,
-            background_tolerance: None,
         }
     }
 }
@@ -117,15 +116,43 @@ impl Photo {
         )
     }
 
-    pub fn develop(&self, adjustments: &Adjustments) -> RgbaImage {
+    pub fn plain_background_mask(&self, crop: Crop, tolerance: f32) -> Mask {
+        let (left, top, width, height) = self.crop_pixels(crop);
+        let mut cropped = imageops::crop_imm(&self.pixels, left, top, width, height).to_image();
+        remove_background(&mut cropped, tolerance);
+        Mask::from_fn(self.pixels.width(), self.pixels.height(), |x, y| {
+            let inside = (left..left + width).contains(&x) && (top..top + height).contains(&y);
+            !inside || cropped.get_pixel(x - left, y - top)[3] >= 128
+        })
+    }
+
+    pub fn develop(&self, adjustments: &Adjustments, mask: Option<&Mask>) -> RgbaImage {
         let (x, y, width, height) = self.crop_pixels(adjustments.crop);
-        let mut image = imageops::crop_imm(&self.pixels, x, y, width, height).to_image();
-        if let Some(tolerance) = adjustments.background_tolerance {
-            remove_background(&mut image, tolerance);
-        }
+        let mut image = match mask {
+            Some(mask) => {
+                let mut masked = self.pixels.clone();
+                mask.apply(&mut masked);
+                imageops::crop_imm(&masked, x, y, width, height).to_image()
+            }
+            None => imageops::crop_imm(&self.pixels, x, y, width, height).to_image(),
+        };
         adjust_light(&mut image, adjustments.brightness, adjustments.contrast);
         image
     }
+}
+
+pub fn trim(image: &RgbaImage) -> Option<RgbaImage> {
+    let visible = image
+        .enumerate_pixels()
+        .filter(|(_, _, pixel)| pixel[3] >= 128)
+        .map(|(x, y, _)| (x, y));
+    let (left, top, right, bottom) = visible.fold(
+        (u32::MAX, u32::MAX, 0, 0),
+        |(left, top, right, bottom), (x, y)| (left.min(x), top.min(y), right.max(x), bottom.max(y)),
+    );
+    (left <= right && top <= bottom).then(|| {
+        imageops::crop_imm(image, left, top, right - left + 1, bottom - top + 1).to_image()
+    })
 }
 
 fn adjust_light(image: &mut RgbaImage, brightness: f32, contrast: f32) {
@@ -270,11 +297,9 @@ mod tests {
 
     #[test]
     fn background_removal_keeps_enclosed_areas_of_the_same_color() {
-        let adjustments = Adjustments {
-            background_tolerance: Some(12.0),
-            ..Adjustments::default()
-        };
-        let image = disc_on(Rgba([250, 250, 250, 255])).develop(&adjustments);
+        let photo = disc_on(Rgba([250, 250, 250, 255]));
+        let mask = photo.plain_background_mask(Crop::FULL, 12.0);
+        let image = photo.develop(&Adjustments::default(), Some(&mask));
         assert_eq!(image.get_pixel(0, 0)[3], 0);
         assert_eq!(image.get_pixel(29, 15)[3], 255);
         assert_eq!(image.get_pixel(29, 29)[3], 255);
@@ -283,7 +308,10 @@ mod tests {
     #[test]
     fn neutral_adjustments_change_nothing() {
         let photo = disc_on(Rgba([10, 200, 90, 255]));
-        assert_eq!(&photo.develop(&Adjustments::default()), photo.pixels());
+        assert_eq!(
+            &photo.develop(&Adjustments::default(), None),
+            photo.pixels()
+        );
     }
 
     #[test]
@@ -301,10 +329,13 @@ mod tests {
                 width,
                 height,
             };
-            let developed = photo.develop(&Adjustments {
-                crop,
-                ..Adjustments::default()
-            });
+            let developed = photo.develop(
+                &Adjustments {
+                    crop,
+                    ..Adjustments::default()
+                },
+                None,
+            );
             assert!(developed.width() >= 1 && developed.height() >= 1);
             assert_eq!(developed.dimensions(), photo.crop_size(crop));
         }
