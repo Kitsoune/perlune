@@ -351,6 +351,112 @@ pub fn estimate(image: &RgbaImage) -> Option<Estimate> {
         })
 }
 
+fn without_hanging_parts(
+    image: &RgbaImage,
+    lattice: &Lattice,
+    mut read: Vec<ReadBead>,
+) -> Vec<ReadBead> {
+    const NARROWEST: usize = 3;
+    const LIKENESS: f32 = 0.3;
+    const WEAK_ROW: f32 = 0.45;
+    let relief = Relief::new(image);
+    let row_contrast = |row: i32, read: &[ReadBead]| {
+        let values: Vec<f32> = read
+            .iter()
+            .filter(|bead| bead.row == row)
+            .filter_map(|bead| bead_contrast(&relief, lattice, bead.row, bead.half_column, 0.0))
+            .collect();
+        values.iter().sum::<f32>() / values.len().max(1) as f32
+    };
+    let mut rows: Vec<i32> = read.iter().map(|bead| bead.row).collect();
+    rows.sort_unstable();
+    rows.dedup();
+    let mut typical: Vec<f32> = rows.iter().map(|&row| row_contrast(row, &read)).collect();
+    typical.sort_by(f32::total_cmp);
+    let typical = typical.get(typical.len() / 2).copied().unwrap_or(0.0);
+    loop {
+        let Some(top) = read.iter().map(|bead| bead.row).min() else {
+            return read;
+        };
+        let bottom = read.iter().map(|bead| bead.row).max().unwrap_or(top);
+        let is_hanging = |row: i32| {
+            let beads: Vec<&ReadBead> = read.iter().filter(|bead| bead.row == row).collect();
+            let likeness: Vec<f32> = beads
+                .iter()
+                .map(|bead| {
+                    bead_likeness(image, lattice, bead.row, bead.half_column).unwrap_or(0.0)
+                })
+                .collect();
+            let average = likeness.iter().sum::<f32>() / likeness.len().max(1) as f32;
+            let is_weak = row_contrast(row, &read) < typical * WEAK_ROW;
+            beads.len() <= NARROWEST && (average < LIKENESS || is_weak)
+        };
+        let hanging = [top, bottom].into_iter().find(|&row| is_hanging(row));
+        match hanging {
+            Some(row) if bottom > top => read.retain(|bead| bead.row != row),
+            _ => return read,
+        }
+    }
+}
+
+fn bead_likeness(photo: &RgbaImage, lattice: &Lattice, row: i32, half_column: i32) -> Option<f32> {
+    let own = bead_patch(photo, lattice, row, half_column)?;
+    let mut scores: Vec<f32> = [(-1, -1), (-1, 1), (1, -1), (1, 1)]
+        .into_iter()
+        .filter_map(|(row_step, half_step)| {
+            Some(correlation(
+                &own,
+                &bead_patch(photo, lattice, row + row_step, half_column + half_step)?,
+            ))
+        })
+        .collect();
+    scores.sort_by(|a, b| b.total_cmp(a));
+    let best: Vec<f32> = scores.into_iter().take(2).collect();
+    (!best.is_empty()).then(|| best.iter().sum::<f32>() / best.len() as f32)
+}
+
+fn bead_patch(
+    photo: &RgbaImage,
+    lattice: &Lattice,
+    row: i32,
+    half_column: i32,
+) -> Option<Vec<f32>> {
+    const ACROSS: usize = 12;
+    const DOWN: usize = 10;
+    let mut values = Vec::with_capacity(ACROSS * DOWN);
+    for down in 0..DOWN {
+        for across in 0..ACROSS {
+            let along =
+                half_column as f32 * 0.5 + (across as f32 / (ACROSS - 1) as f32 - 0.5) * 1.1;
+            let below = row as f32 + (down as f32 / (DOWN - 1) as f32 - 0.5) * 1.1;
+            let (x, y) = lattice.place(along * lattice.bead_width, below * lattice.bead_height);
+            if x < 0.0 || y < 0.0 || x >= photo.width() as f32 || y >= photo.height() as f32 {
+                return None;
+            }
+            let pixel = photo.get_pixel(x as u32, y as u32);
+            values.push(Rgb::new(pixel[0], pixel[1], pixel[2]).to_lab().l);
+        }
+    }
+    Some(values)
+}
+
+fn correlation(first: &[f32], second: &[f32]) -> f32 {
+    const FLAT: f32 = 4.0;
+    let count = first.len() as f32;
+    let mean = |values: &[f32]| values.iter().sum::<f32>() / count;
+    let (first_mean, second_mean) = (mean(first), mean(second));
+    let (mut both, mut first_spread, mut second_spread) = (0.0, 0.0, 0.0);
+    for (a, b) in first.iter().zip(second) {
+        both += (a - first_mean) * (b - second_mean);
+        first_spread += (a - first_mean).powi(2);
+        second_spread += (b - second_mean).powi(2);
+    }
+    if first_spread / count < FLAT || second_spread / count < FLAT {
+        return 0.0;
+    }
+    both / (first_spread * second_spread).sqrt()
+}
+
 type Period = (Technique, f32, f32, f32, f32);
 
 fn likely_periods(repetition: &Repetition, technique: Technique) -> Vec<Period> {
@@ -460,11 +566,15 @@ fn polish(relief: &Relief, mut lattice: Lattice) -> Lattice {
 }
 
 fn rows_and_columns(relief: &Relief, lattice: &Lattice) -> impl Iterator<Item = (i32, i32)> {
+    positions(relief.width, relief.height, lattice)
+}
+
+fn positions(width: usize, height: usize, lattice: &Lattice) -> impl Iterator<Item = (i32, i32)> {
     let corners = [
         (0.0, 0.0),
-        (relief.width as f32, 0.0),
-        (0.0, relief.height as f32),
-        (relief.width as f32, relief.height as f32),
+        (width as f32, 0.0),
+        (0.0, height as f32),
+        (width as f32, height as f32),
     ]
     .map(|(x, y)| lattice.locate(x, y));
     let bounds = |pick: fn(&(f32, f32)) -> f32| {
@@ -552,6 +662,7 @@ pub fn rebuild(
     let read: Vec<ReadBead> = rows_and_columns(&relief, lattice)
         .filter_map(|(row, half_column)| read_bead(image, lattice, row, half_column))
         .collect();
+    let read = without_hanging_parts(image, lattice, read);
     if read.len() < 4 || available.is_empty() {
         return Err(RebuildError::NoBeads);
     }

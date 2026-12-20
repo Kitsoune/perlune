@@ -339,15 +339,8 @@ impl Scene<'_> {
                 {
                     continue;
                 }
-                let weaker = |a: usize, b: usize| {
-                    let gap = votes[a].coverage - votes[b].coverage;
-                    if gap.abs() > 0.05 {
-                        gap < 0.0
-                    } else {
-                        pieces.sizes[main[a].unwrap_or(0) as usize]
-                            > pieces.sizes[main[b].unwrap_or(0) as usize]
-                    }
-                };
+                let size = |cell: usize| pieces.sizes[main[cell].unwrap_or(0) as usize];
+                let weaker = |a: usize, b: usize| size(a) > size(b);
                 let victim = if weaker(index, near) { index } else { near };
                 if pins[victim].is_none() {
                     cleared.push(victim);

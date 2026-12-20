@@ -201,3 +201,36 @@ fn the_real_penguin_is_compared_with_its_hand_drawn_chart() {
     }
     assert_eq!(found.lattice.technique, Technique::BrickStitch);
 }
+
+#[test]
+fn a_metal_hook_above_the_work_is_not_read_as_beads() {
+    let work = known_work(Technique::BrickStitch);
+    let mut photo = photographed(&work, 0.0, 14.0, 4.0);
+    let top = (0..photo.height())
+        .find(|&y| (0..photo.width()).any(|x| photo.get_pixel(x, y)[3] > 128))
+        .unwrap();
+    let center = photo.width() as f32 / 2.0;
+    let radius = 22.0;
+    let ring_center = top as f32 - radius - 6.0;
+    let mut tall = RgbaImage::new(photo.width(), photo.height() + 80);
+    image::imageops::overlay(&mut tall, &photo, 0, 80);
+    photo = tall;
+    for y in 0..photo.height() {
+        for x in 0..photo.width() {
+            let (dx, dy) = (x as f32 - center, y as f32 - (ring_center + 80.0));
+            let on_ring = (dx.hypot(dy) - radius).abs() < 3.0;
+            let on_wire = dx.abs() < 2.5
+                && (ring_center + radius + 80.0..top as f32 + 82.0).contains(&(y as f32));
+            let inside_ring = dx.hypot(dy) < radius;
+            if on_ring || on_wire {
+                let shine = (190.0 + 60.0 * (dx / radius).sin()) as u8;
+                photo.put_pixel(x, y, Rgba([shine, (f32::from(shine) * 0.8) as u8, 70, 255]));
+            } else if inside_ring {
+                photo.put_pixel(x, y, Rgba([228, 226, 220, 255]));
+            }
+        }
+    }
+    let found = estimate(&photo).expect("a lattice is found");
+    let rebuilt = rebuild(&photo, &found.lattice, &beads(&CODES), 6).unwrap();
+    assert_eq!(rebuilt.pattern.grid().rows(), work.grid().rows());
+}
