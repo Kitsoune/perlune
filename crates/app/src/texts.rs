@@ -106,6 +106,7 @@ texts! {
     CutKeepAll: "Tout garder", "Keep all";
     StepIsolate: "Isoler l'ouvrage", "Isolate the work";
     StepAlign: "Aligner les perles", "Align the beads";
+    ReadingIsolateHint: "Vérifiez que tout l'ouvrage est gardé. Des perles claires sur un fond clair peuvent être oubliées : repassez-les au pinceau, en mode Garder.", "Check that the whole work is kept. Light beads on a light background can be missed: paint them back with the brush, in Keep mode.";
     AlignTitle: "Les points tombent-ils sur les perles\u{a0}?", "Do the dots fall on the beads?";
     AlignSearching: "Lecture des perles…", "Reading the beads…";
     AlignTrusted: "Le quadrillage paraît fiable. Ajustez-le si un point tombe à côté.", "The grid looks reliable. Adjust it if a dot is off.";

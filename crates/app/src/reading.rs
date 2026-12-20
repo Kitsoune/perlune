@@ -113,6 +113,14 @@ impl ReadingScreen {
                 if self.is_aligning {
                     self.alignment_controls(ui, shared);
                 } else {
+                    card(ui, |ui| {
+                        ui.label(format!(
+                            "{}  {}",
+                            icon::INFO,
+                            shared.text(Text::ReadingIsolateHint)
+                        ));
+                    });
+                    ui.add_space(6.0);
                     self.cutout.controls(ui, shared);
                 }
             });

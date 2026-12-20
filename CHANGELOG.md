@@ -2,6 +2,14 @@
 
 All notable changes to Perlune are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.3] - Unreleased
+
+### Changed
+
+- When reading a photo of beadwork, a metal hook above or below the work is no longer read as beads.
+- The isolation step of the reading explains how to keep light beads on a light background.
+- When two separate shapes of the same color touch, the smaller one keeps its beads, so a pompom stays visible next to a beard.
+
 ## [0.2.2] - 2026-12-20
 
 ### Added
