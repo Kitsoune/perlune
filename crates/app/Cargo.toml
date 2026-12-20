@@ -1,0 +1,30 @@
+[package]
+name = "perlune"
+description = "Turn any picture into a real Miyuki bead pattern"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+directories = "6"
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "glow"] }
+egui = "0.38.1"
+egui-phosphor = "0.15"
+image.workspace = true
+open = "5"
+perlune-core.workspace = true
+perlune-export.workspace = true
+rfd = "0.18"
+serde.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+winresource = "0.1.34"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["eframe", "wgpu"] }
+
+[lints]
+workspace = true

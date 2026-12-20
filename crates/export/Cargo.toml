@@ -1,0 +1,19 @@
+[package]
+name = "perlune-export"
+description = "PNG, PDF and CSV export of bead patterns"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+image.workspace = true
+krilla = "0.8"
+perlune-core.workspace = true
+thiserror.workspace = true
+tiny-skia = "0.12"
+ttf-parser = "0.25"
+
+[lints]
+workspace = true
