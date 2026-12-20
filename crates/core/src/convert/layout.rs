@@ -189,6 +189,7 @@ mod tests {
             outlined: None,
             flat: Vec::new(),
             weights: Vec::new(),
+            limbs: Vec::new(),
         }
     }
 

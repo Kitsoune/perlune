@@ -9,6 +9,7 @@ All notable changes to Perlune are listed here. Versions follow [Semantic Versio
 - A visual identity drawn from the logo: night blue and violet, moon silver, and the Fraunces typeface for the name.
 - A short opening animation: the moon is woven row by row, then the name appears. A click skips it.
 - The settings show the version and the author, Kitsoune (KITS Progress Inc.).
+- Thin parts that stick out, such as legs, keep at least one bead instead of vanishing.
 
 ### Changed
 

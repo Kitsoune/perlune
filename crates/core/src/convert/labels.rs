@@ -38,6 +38,7 @@ pub(super) struct LabelMap {
     pub outlined: Option<Outlines>,
     pub flat: Vec<Option<Lab>>,
     pub weights: Vec<f32>,
+    pub limbs: Vec<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -91,11 +92,13 @@ impl LabelMap {
             weights: Vec::new(),
             zones: Vec::new(),
             touching: HashSet::new(),
+            limbs: Vec::new(),
         };
         if options.softness > 0.0 {
             let bead_side = width as f32 / options.columns.max(1) as f32;
             canvas.flatten(bead_side, options.softness);
         }
+        let limbs = canvas.limbs;
         let outlined = (!canvas.zones.is_empty()).then_some((canvas.zones, canvas.touching));
         let weights = if canvas.weights.is_empty() {
             vec![1.0; canvas.pixels.len()]
@@ -111,6 +114,7 @@ impl LabelMap {
             outlined,
             flat: canvas.pixels,
             weights,
+            limbs,
         };
         map.paint(candidates, options, &[])?;
         Some(map)

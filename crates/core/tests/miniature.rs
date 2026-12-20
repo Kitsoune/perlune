@@ -180,3 +180,19 @@ fn source_resolution_does_not_change_the_pattern_size() {
     });
     assert_eq!(sizes[0], sizes[1]);
 }
+
+#[test]
+fn thin_legs_keep_a_bead() {
+    let image = drawing("robin");
+    let format = Format::new(Creation::Brooch, Size::Classic);
+    let recipe = Recipe::preset(
+        Style::Recognition,
+        format.limits(Technique::BrickStitch).colors,
+    );
+    let aspect = image.width() as f32 / image.height() as f32;
+    let (columns, rows) = format.suggest(Technique::BrickStitch, aspect, recipe.tuning.proportions);
+    let grid = Grid::new(Technique::BrickStitch, columns, rows).unwrap();
+    let pattern = convert(&image, grid, catalog(), &recipe).unwrap().pattern;
+    let legs = dark_beads(&pattern, 0.9..1.01);
+    assert!(!legs.is_empty(), "no leg below the robin");
+}

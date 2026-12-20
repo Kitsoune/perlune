@@ -8,6 +8,7 @@ const PASSES: usize = 24;
 const SPECK_SHARE: f32 = 0.12;
 const LINE_SHARE: f32 = 0.11;
 const BLUR_SHARE: f32 = 0.12;
+const LIMB_SHARE: f32 = 0.15;
 const SHADOW_SHARPNESS: f32 = 0.75;
 
 pub(super) struct Canvas {
@@ -17,6 +18,7 @@ pub(super) struct Canvas {
     pub weights: Vec<f32>,
     pub zones: Vec<Option<u32>>,
     pub touching: HashSet<(u32, u32)>,
+    pub limbs: Vec<u32>,
 }
 
 struct Steps {
@@ -49,7 +51,12 @@ impl Canvas {
             .into_keys()
             .map(|(a, b)| (a as u32, b as u32))
             .collect();
-        self.erase_lines(&mut zones, reach);
+        let limbs = self.erase_lines(
+            &mut zones,
+            reach,
+            (bead_side * bead_side * LIMB_SHARE) as usize,
+        );
+        self.limbs = limbs.into_iter().map(|zone| zone as u32).collect();
         self.zones = zones
             .of_pixel
             .iter()
@@ -315,7 +322,7 @@ impl Canvas {
         }
     }
 
-    fn erase_lines(&self, zones: &mut Zones, reach: usize) {
+    fn erase_lines(&self, zones: &mut Zones, reach: usize, smallest_limb: usize) -> Vec<usize> {
         let depths = self.depths(zones);
         let mut is_thick = vec![false; self.pixels.len()];
         for (index, &depth) in depths.iter().enumerate() {
@@ -334,11 +341,17 @@ impl Canvas {
                 }
             }
         }
+        let limbs = self.limbs(zones, &is_thick, smallest_limb);
+        for (index, zone) in zones.of_pixel.iter().enumerate() {
+            if zone.is_some_and(|zone| limbs.contains(&zone)) {
+                is_thick[index] = true;
+            }
+        }
         let mut pending: VecDeque<usize> = (0..self.pixels.len())
             .filter(|&index| is_thick[index])
             .collect();
         if pending.is_empty() {
-            return;
+            return limbs;
         }
         while let Some(index) = pending.pop_front() {
             for near in self.neighbors(index) {
@@ -349,6 +362,31 @@ impl Canvas {
                 }
             }
         }
+        limbs
+    }
+
+    fn limbs(&self, zones: &Zones, is_thick: &[bool], smallest_limb: usize) -> Vec<usize> {
+        const OPEN_SHARE: f32 = 0.35;
+        let mut counts: HashMap<usize, (usize, usize, bool)> = HashMap::new();
+        for (index, zone) in zones.of_pixel.iter().enumerate() {
+            let Some(zone) = *zone else { continue };
+            let entry = counts.entry(zone).or_insert((0, 0, false));
+            entry.0 += 1;
+            entry.2 |= is_thick[index];
+            if self
+                .neighbors(index)
+                .any(|near| zones.of_pixel[near].is_none())
+            {
+                entry.1 += 1;
+            }
+        }
+        counts
+            .into_iter()
+            .filter(|&(_, (area, open, thick))| {
+                !thick && area >= smallest_limb && open as f32 >= area as f32 * OPEN_SHARE
+            })
+            .map(|(zone, _)| zone)
+            .collect()
     }
 
     fn depths(&self, zones: &Zones) -> Vec<usize> {

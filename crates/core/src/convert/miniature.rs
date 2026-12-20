@@ -107,8 +107,16 @@ pub(super) fn miniature(
         scene.eyes.extend(drawn);
     }
     let (votes, phase) = scene.best_votes();
-    let occupied = scene.silhouette(&votes, approach.occupancy);
-    let pins = scene.pin_features(&votes, &occupied, approach.detail);
+    let mut occupied = scene.silhouette(&votes, approach.occupancy);
+    let mut pins = scene.pin_features(&votes, &occupied, approach.detail);
+    if approach.detail > 0.0 {
+        for (index, label) in scene.limb_cells(phase) {
+            if !occupied[index] {
+                occupied[index] = true;
+                pins[index] = Some(label);
+            }
+        }
+    }
     let mut slots = scene.assign(&votes, &occupied, &pins, approach);
     scene.merge_small_patches(&mut slots, &pins, approach.smallest_patch);
     let gaps = if approach.detail > 0.0 {
@@ -242,6 +250,42 @@ impl Scene<'_> {
                     .filter(|&&(_, count)| count as f32 >= total as f32 * STRADDLE_SHARE)
                     .map(|&(piece, _)| piece);
                 (ranked.first().map(|&(piece, _)| piece), second)
+            })
+            .collect()
+    }
+
+    fn limb_cells(&self, phase: (f32, f32)) -> Vec<(usize, Label)> {
+        const SMALLEST_SHARE: f32 = 0.05;
+        let Some((zones, _)) = &self.map.outlined else {
+            return Vec::new();
+        };
+        if self.map.limbs.is_empty() {
+            return Vec::new();
+        }
+        self.cells
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &cell)| {
+                let [columns, rows] = self.footprint(cell, phase);
+                let (mut total, mut limb) = (0, None);
+                let mut count = 0;
+                for y in rows {
+                    for x in columns.clone() {
+                        let inside = (0..self.map.width as isize).contains(&x)
+                            && (0..self.map.height as isize).contains(&y);
+                        total += 1;
+                        if !inside {
+                            continue;
+                        }
+                        let pixel = y as usize * self.map.width + x as usize;
+                        if zones[pixel].is_some_and(|zone| self.map.limbs.contains(&zone)) {
+                            count += 1;
+                            limb = self.map.labels[pixel];
+                        }
+                    }
+                }
+                let label = limb?;
+                (count as f32 >= total as f32 * SMALLEST_SHARE).then_some((index, label))
             })
             .collect()
     }
