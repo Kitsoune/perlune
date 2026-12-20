@@ -56,6 +56,8 @@ A Delica bead is wider than it is long, and the two techniques turn it by a quar
 1. Download `Perlune-x.y.z-setup.exe` from the [latest release](https://github.com/Kitsoune/perlune/releases/latest).
 2. Open it. No administrator rights are needed.
 
+Perlune runs on 64-bit Windows 10 and 11. Nothing else has to be installed.
+
 There is also a portable version: a single file, nothing to install. The files are not code-signed, so Windows may show a blue warning the first time. Choose **More info**, then **Run anyway**.
 
 ## Use

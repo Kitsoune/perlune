@@ -2,6 +2,17 @@
 
 All notable changes to Perlune are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-20
+
+### Added
+
+- Second display method, through DirectX 12, for computers without a working OpenGL driver.
+- A clear message when the window cannot be displayed.
+
+### Fixed
+
+- Copy and paste in text fields.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
