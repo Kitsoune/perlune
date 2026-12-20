@@ -36,6 +36,9 @@ texts! {
     CustomHint: "Vos propres dimensions", "Your own dimensions";
     HaveBeadwork: "À partir d'un ouvrage", "From finished beadwork";
     RebuildTitle: "Retrouver un patron", "Recover a pattern";
+    BeadworkFound: "Cette photo montre déjà un ouvrage en perles", "This photo already shows beadwork";
+    BeadworkHint: "Perlune peut relire son patron perle par perle au lieu de le redessiner.", "Perlune can read its pattern bead by bead instead of redrawing it.";
+    BeadworkRead: "Relire les perles", "Read the beads";
     RebuildHint: "Perlune lit les perles sur la photo d'un ouvrage déjà tissé.", "Perlune reads the beads on a photo of finished work.";
     NoRecentPattern: "Vos patrons enregistrés apparaîtront ici.", "Your saved patterns will appear here.";
     Settings: "Réglages", "Settings";

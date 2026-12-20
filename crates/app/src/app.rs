@@ -196,6 +196,9 @@ impl PerluneApp {
             Action::Create(creation) => {
                 self.screen = Screen::Create(Box::new(CreateScreen::new(ctx, creation)));
             }
+            Action::ReadBeadwork(photo, name) => {
+                self.screen = Screen::Read(Box::new(ReadingScreen::new(ctx, *photo, name)));
+            }
             Action::RebuildFromPhoto => {
                 if let Some(path) = self.pick_picture() {
                     self.read_beadwork(ctx, &path);

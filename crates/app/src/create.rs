@@ -1,5 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::thread;
 
 use egui::{
     Align, Align2, ColorImage, Context, FontId, Layout, Rect, RichText, ScrollArea, Sense, Slider,
@@ -62,6 +64,43 @@ struct Picture {
     photo: Arc<Photo>,
     cutout: Cutout,
     applied: Option<(u64, Arc<Mask>, f32)>,
+    beadwork: Beadwork,
+}
+
+enum Beadwork {
+    Unknown,
+    Checking(Receiver<bool>),
+    Known(bool),
+}
+
+impl Picture {
+    fn check_beadwork(&mut self, ctx: &Context) {
+        const BEADED: f32 = 0.1;
+        match &self.beadwork {
+            Beadwork::Unknown if !self.cutout.is_searching() => {
+                let image = self
+                    .photo
+                    .develop(&Adjustments::default(), Some(self.cutout.mask()));
+                let (sender, receiver) = channel();
+                let waker = ctx.clone();
+                thread::spawn(move || {
+                    let found = perlune_core::photo::trim(&image)
+                        .and_then(|image| perlune_core::rebuild::estimate(&image))
+                        .is_some_and(|estimate| estimate.confidence >= BEADED);
+                    if sender.send(found).is_ok() {
+                        waker.request_repaint();
+                    }
+                });
+                self.beadwork = Beadwork::Checking(receiver);
+            }
+            Beadwork::Checking(receiver) => match receiver.try_recv() {
+                Ok(found) => self.beadwork = Beadwork::Known(found),
+                Err(TryRecvError::Disconnected) => self.beadwork = Beadwork::Known(false),
+                Err(TryRecvError::Empty) => {}
+            },
+            _ => {}
+        }
+    }
 }
 
 pub struct CreateScreen {
@@ -138,6 +177,7 @@ impl CreateScreen {
             photo,
             cutout,
             applied: None,
+            beadwork: Beadwork::Unknown,
         });
         self.name = name;
         self.previews.clear();
@@ -173,6 +213,7 @@ impl CreateScreen {
         self.collect();
         if let Some(picture) = &mut self.picture {
             picture.cutout.poll();
+            picture.check_beadwork(ui.ctx());
         }
         let mut action = self.top_bar(ui, shared);
         egui::Panel::left("create-controls")
@@ -248,6 +289,21 @@ impl CreateScreen {
         match self.step {
             Step::Format => self.format_controls(ui, shared),
             Step::Picture => match &mut self.picture {
+                Some(picture) if matches!(picture.beadwork, Beadwork::Known(true)) => {
+                    card(ui, |ui| {
+                        ui.label(theme::strong(shared.text(Text::BeadworkFound)));
+                        ui.label(theme::soft(shared.text(Text::BeadworkHint)));
+                        ui.add_space(6.0);
+                        if primary_button(ui, shared.text(Text::BeadworkRead), true).clicked() {
+                            action = Some(Action::ReadBeadwork(
+                                Box::new((*picture.photo).clone()),
+                                self.name.clone(),
+                            ));
+                        }
+                    });
+                    ui.add_space(8.0);
+                    picture.cutout.controls(ui, shared);
+                }
                 Some(picture) => picture.cutout.controls(ui, shared),
                 None => {
                     ui.label(theme::heading(shared.text(Text::PictureTitle)));

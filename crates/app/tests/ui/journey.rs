@@ -23,6 +23,7 @@ fn earrings_are_created_in_a_few_clicks() {
     assert!(workshop.has("Continuer"));
     workshop.create_default_pattern();
     assert!(workshop.has("Perles du patron"));
+    assert!(!workshop.has("montre déjà un ouvrage"));
     let project = workshop.project();
     let grid = project.pattern.grid();
     assert_eq!(project.pattern.technique(), Technique::BrickStitch);
@@ -146,6 +147,19 @@ fn finished_beadwork_is_turned_back_into_a_pattern() {
     assert_eq!(found.technique(), Technique::BrickStitch);
     let difference = found.bead_count().abs_diff(expected.bead_count());
     assert!(difference <= 12, "{} beads", found.bead_count());
+}
+
+#[test]
+fn a_photo_of_beadwork_is_read_instead_of_redrawn() {
+    let mut workshop = Workshop::open("beaded");
+    let (path, _) = beadwork_photo(&workshop);
+    workshop.click("Boucles d'oreilles");
+    workshop.click("Continuer");
+    workshop.open_file(&path);
+    workshop.wait_for("montre déjà un ouvrage");
+    workshop.click("Relire les perles");
+    workshop.settle();
+    assert!(workshop.has("Isoler l'ouvrage"));
 }
 
 #[test]

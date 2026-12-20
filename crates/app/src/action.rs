@@ -6,6 +6,7 @@ use perlune_core::project::Project;
 pub enum Action {
     Create(Creation),
     RebuildFromPhoto,
+    ReadBeadwork(Box<perlune_core::photo::Photo>, String),
     Back,
     Home,
     ChooseImage,

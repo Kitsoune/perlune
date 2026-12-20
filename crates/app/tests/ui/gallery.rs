@@ -95,6 +95,21 @@ fn small_window_gallery() {
 fn private_gallery() {
     let private = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../prive");
     let mut workshop = Workshop::open("private-gallery");
+    workshop.click("Boucles d'oreilles");
+    workshop.click("Continuer");
+    workshop.open_file(&private.join("penguin-crop.png"));
+    workshop.wait_for("montre déjà un ouvrage");
+    capture(&mut workshop, "pingouin-propose.png");
+    workshop.click("Relire les perles");
+    workshop.wait_until_idle();
+    workshop.click_when_enabled("Continuer");
+    for _ in 0..3 {
+        workshop.settle();
+        workshop.wait_until_idle();
+    }
+    capture(&mut workshop, "pingouin-relu.png");
+    workshop.click("Retour");
+    workshop.click("Retour");
     for (file, name) in [
         ("penguin-crop.png", "pingouin"),
         ("boucles-casse-noisette.png", "boucles"),
