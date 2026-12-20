@@ -2,6 +2,30 @@
 
 All notable changes to Perlune are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-20
+
+### Added
+
+- Formats for earrings (up to 15 × 30 beads), bracelets and brooches in three sizes, and a free format.
+- New conversion made for small pieces: it keeps the outline, the eyes and the key details, balances front-facing subjects and gives more beads to the busy parts.
+- Three styles that really differ (Recognition, Silhouette, Colors) and a manual mode.
+- Bracelets with a repeated or centered motif and an adjustable length.
+- Automatic subject detection, entirely on the computer.
+- Selection tools: brush, eraser, lasso, polygon, connected area, magic wand, invert, undo and redo.
+- Pattern recovery from a photo of finished beadwork, with manual alignment when the photo is hard to read.
+- Preview at actual size.
+- Optional Discord activity, off by default. It never shows a project name, a file or a pattern.
+
+### Changed
+
+- New home page and a three-step path: format, picture, motif.
+- Patterns are now sized for the object, not for the picture.
+- Project files use version 2 of the format. Older projects still open.
+
+### Fixed
+
+- Parts that hang from a row above, such as a pompom, are no longer reported as impossible to stitch.
+
 ## [0.1.1] - 2026-12-20
 
 ### Added
