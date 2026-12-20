@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Perlune: a poppy photo next to the same poppy as a bead pattern" width="100%">
+  <img src="docs/images/banner.png" alt="Drawings of a nutcracker, a cat and an owl, each next to its bead pattern" width="100%">
 </p>
 
 <h1 align="center">Perlune</h1>
@@ -19,28 +19,38 @@
 
 My mother makes brooches out of tiny glass beads. Customers hand her a photo and ask for it in beads. Drawing the chart by hand takes hours, and image generators invent half beads, impossible gradients and colors nobody sells.
 
-Perlune computes the chart instead. Every cell is a bead that exists, sits where the thread can hold it, and is counted.
+Perlune computes the chart instead. Every cell is a bead that exists, sits where the thread can hold it, and is counted. And since an earring only has about 200 beads, it spends them on what makes the subject recognizable.
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="A poppy photo becomes a brick stitch pattern in Perlune" width="100%">
+  <img src="docs/images/demo.gif" alt="A drawing of a nutcracker becomes an earring pattern in Perlune" width="100%">
 </p>
 
 ## What it does
 
-- **Reads your picture.** Frame it, adjust the light, remove a plain background.
+- **Starts from the object.** Earrings up to 15 × 30 beads, bracelets, brooches in three sizes, or your own dimensions.
+- **Finds the subject.** Automatic detection, then brush, eraser, lasso, polygon, magic wand and area tools to correct it.
+- **Keeps the essentials.** Outline, eyes and key details, with few colors. Three styles side by side, and a manual mode.
 - **Uses real beads.** 1,288 Miyuki Delica 11/0 references, only the beads you own, or a collection of your choice.
-- **Offers several results.** Faithful, simplified or outlined, side by side, with a custom mode.
+- **Reads finished work.** Give it a photo of beadwork and it recovers an editable pattern, with your help when the photo is hard to read.
 - **Lets you retouch.** Brush, fill, picker, selection, eraser, replace a color everywhere, undo.
 - **Checks the weave.** Perlune warns you when a bead has no thread to hang from, and tells you which row to start with.
 - **Counts for you.** Beads and grams per reference, and what is missing from your stock.
 - **Prints cleanly.** A4 PDF with symbols, split over several pages when needed, plus row by row reading.
 
-The interface is in French, and switches to English in one click. Everything runs on your computer. No account, no server, nothing sent.
+The interface is in French, and switches to English in one click. Everything runs on your computer. No account, no server, nothing sent. If you turn it on, Discord can show that you are working on a pattern, never which one.
+
+## Small patterns that stay recognizable
+
+<p align="center">
+  <img src="docs/images/comparison.png" alt="Four drawings, the result of version 0.1, then the three styles of version 0.2" width="100%">
+</p>
+
+For each subject, from left to right: the drawing, version 0.1, then the Recognition, Silhouette and Colors styles. The nutcracker went from 6,378 beads to 239. The [full measurements](docs/comparison.md) also say what remains hard.
 
 ## Two techniques, two patterns
 
 <p align="center">
-  <img src="docs/images/techniques.png" alt="The same poppy in brick stitch and on a loom" width="100%">
+  <img src="docs/images/techniques.png" alt="The same nutcracker in brick stitch and on a loom" width="100%">
 </p>
 
 | Brick stitch | Bead loom |
@@ -66,8 +76,8 @@ There is also a portable version: a single file, nothing to install. The files a
   <img src="docs/images/editor.png" alt="The pattern editor" width="100%">
 </p>
 
-1. **Drop a picture** into the window and frame it.
-2. **Choose** the technique, the width and the beads.
+1. **Choose** what you want to make.
+2. **Add a picture** and correct the selection if needed.
 3. **Pick** the result you like best, then retouch it and print it.
 
 The wheel zooms, the right button moves the view, `Ctrl+Z` undoes.
@@ -92,8 +102,10 @@ PERLUNE_GALLERY=some/folder cargo test -p perlune --test ui -- --ignored
 
 | Crate | Content |
 | --- | --- |
-| `perlune-core` | Weave geometry, CIEDE2000 color matching, conversion, editing, project files |
+| `perlune-core` | Weave geometry, CIEDE2000 color matching, conversion, selection, beadwork reading, project files |
 | `perlune-export` | PDF, PNG and CSV |
+| `perlune-vision` | Finds the subject of a picture with a small local neural network |
+| `perlune-presence` | Optional Discord activity |
 | `perlune` | Desktop interface built with [egui](https://github.com/emilk/egui) |
 
 The [architecture notes](docs/architecture.md) explain the conversion step by step. The [file format](docs/file-format.md) is plain JSON.
@@ -101,6 +113,8 @@ The [architecture notes](docs/architecture.md) explain the conversion step by st
 ## Good to know
 
 Miyuki does not publish RGB values. The colors come from the official product photos and remain approximate, especially for metallic and AB beads. When a shade matters, compare with the real bead and correct its color in **My beads**.
+
+Reading beadwork from a photo works best with a sharp picture taken from the front, at least 15 pixels per bead. Below that, Perlune says so and lets you align the beads by hand.
 
 Finished sizes are estimates too. Thread and tension change them slightly.
 

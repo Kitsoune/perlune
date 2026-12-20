@@ -1,14 +1,16 @@
 # Architecture
 
-Perlune is a Cargo workspace with three crates.
+Perlune is a Cargo workspace with five crates.
 
 | Crate | Role | Depends on a screen or an operating system |
 | --- | --- | --- |
 | `perlune-core` | Weave geometry, color science, conversion, editing, bead library, project files | No |
 | `perlune-export` | PNG, PDF and CSV output | No |
+| `perlune-vision` | Finds the subject of a picture | No |
+| `perlune-presence` | Optional Discord activity | Windows |
 | `perlune` | Desktop interface | Yes |
 
-The first two crates hold everything an Android version would reuse.
+The first three crates hold everything an Android version would reuse.
 
 ## Why Rust and egui
 
@@ -38,19 +40,44 @@ A Delica 11/0 bead is a cylinder, about 1.6 mm wide and 1.3 mm long. The two tec
 
 ## From picture to beads
 
-1. **Sampling.** Each bead reads the exact part of the picture it will cover, averaged in linear light. When that part holds two distinct tones, the bead takes one of them instead of a blend, which avoids muddy fringes. A thin line wins over its surroundings when it stands out.
-2. **Calming.** Texture is flattened between neighboring beads of similar color. Edges stop it.
-3. **Choosing references.** The palette is picked directly among real beads, never computed first and matched afterwards. A greedy search followed by swaps minimizes the squared CIEDE2000 difference. Rare colors weigh more than their area, so an eye is not lost in a background. The search stops early when one more color would barely help.
-4. **Placing beads.** Each bead balances color accuracy against agreement with its neighbors. Isolated beads are removed unless they contrast strongly with what surrounds them.
-5. **Making it stitchable.** In brick stitch a bead hangs from the thread between two beads of the previous row. Beads with no such thread are supported or removed.
+A bead pattern is closer to an icon than to a small photo. An earring has about 200 beads, so the engine decides what deserves a bead instead of shrinking the picture.
 
-Dithering replaces step 4 when the user asks for it. Its error spreads along the real neighbors of each weave.
+1. **Isolating.** The subject is found by a small neural network that runs on the computer, then corrected with the selection tools. The picture is cropped to the subject, so every bead counts.
+2. **Choosing references.** The palette is picked directly among real beads, never computed first and matched afterwards. A greedy search followed by swaps minimizes the squared CIEDE2000 difference, with a minimum distance between two chosen beads so that no two look alike.
+3. **Labelling.** Every pixel receives one of these beads. From here on there are no more shades, only areas.
+4. **Proportions.** Rows and columns where little changes are narrowed, busy ones are widened. A face gains beads, long legs lose some. The idea comes from axis-aligned image retargeting.
+5. **Symmetry.** When the subject looks nearly the same on both sides of a vertical axis, both halves vote together.
+6. **Voting.** Each bead takes the label that covers most of its area, with a bonus for contrast. The grid is tried at several offsets and the clearest one wins.
+7. **Protecting details.** Small, contrasting, solid areas such as eyes are found beforehand and keep their beads even when they would lose the vote.
+8. **Making it stitchable.** In brick stitch a bead hangs from the thread between two beads of a neighboring row. Beads with no such thread are supported or removed.
+
+| Style | Colors | Proportions | Details | Smallest area |
+| --- | --- | --- | --- | --- |
+| Recognition | Up to the limit of the format | Adapted | Protected | 2 beads |
+| Silhouette | 4 at most | Kept | Ignored | 5 beads |
+| Colors | Up to the limit of the format | Slightly adapted | Ignored | 4 beads |
+| Manual | Your choice | Your choice | Your choice | 2 beads |
+| Detailed | Up to the limit of the format | Kept | Sharp edges | 1 bead |
+
+**Detailed** is the engine of the first version. It suits large free formats, and is the only one that can mix beads to imitate gradients.
+
+See the [measurements before and after](comparison.md).
+
+## From beadwork to pattern
+
+1. Thin gaps and highlights are extracted from the photo. Large color areas are ignored on purpose, they would hide the beads.
+2. The picture is compared with shifted copies of itself. The shifts that match give the bead size, the tilt and the technique.
+3. Several candidates are aligned on the photo. The one whose points fall best between the gaps wins.
+4. Each bead is read in its center with a median, so that a highlight does not change its color.
+5. The grid follows the weave, not the photo. Rows that look misaligned are reported, and so are beads whose color is uncertain.
+
+When the photo is too small, blurred or seen at an angle, the confidence is low and the user sets the size, the tilt and the position by hand. Perspective is only corrected through a tilt and a slant. Loom work needs a sharper photo than brick stitch, about 18 pixels per bead, because the gaps between beads of a row are very thin.
 
 ## Stitchability checks
 
-The check starts from the longest row, as a beader would, and walks up and down.
+The check starts from the longest row, as a beader would, and follows the thread from row to row in both directions. A pompom hanging from a hat is therefore valid.
 
-- **Loose beads:** a group of beads without any thread bridge under it. Reported as a problem.
+- **Loose beads:** a group of beads that no thread bridge connects to the rest. Reported as a problem.
 - **Wide overhang:** a row that grows by more than one bead at once. Feasible, reported as a remark.
 - **Split row:** a row in several pieces. Feasible with separate threads, reported as a remark.
 - **Empty loom cell:** reported as a problem.
