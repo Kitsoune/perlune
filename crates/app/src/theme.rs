@@ -8,16 +8,21 @@ use egui::{
 };
 use perlune_core::color::Rgb;
 
-pub const INK: Color32 = Color32::from_rgb(0x1D, 0x21, 0x38);
-pub const INK_SOFT: Color32 = Color32::from_rgb(0x55, 0x5B, 0x73);
+pub const INK: Color32 = Color32::from_rgb(0x17, 0x1A, 0x36);
+pub const INK_SOFT: Color32 = Color32::from_rgb(0x56, 0x5A, 0x78);
 pub const SURFACE: Color32 = Color32::WHITE;
-pub const PANEL: Color32 = Color32::from_rgb(0xF4, 0xF5, 0xF8);
-pub const MAT: Color32 = Color32::from_rgb(0xDD, 0xE0, 0xE6);
-pub const LINE: Color32 = Color32::from_rgb(0xC6, 0xCB, 0xD6);
-pub const NIGHT: Color32 = Color32::from_rgb(0x20, 0x26, 0x48);
-pub const GARNET: Color32 = Color32::from_rgb(0x9A, 0x1B, 0x43);
-pub const GARNET_DEEP: Color32 = Color32::from_rgb(0x7D, 0x12, 0x35);
-pub const GARNET_TINT: Color32 = Color32::from_rgb(0xF5, 0xE4, 0xEA);
+pub const PANEL: Color32 = Color32::from_rgb(0xF2, 0xF2, 0xF8);
+pub const MAT: Color32 = Color32::from_rgb(0xE1, 0xE2, 0xEC);
+pub const LINE: Color32 = Color32::from_rgb(0xCB, 0xCD, 0xDC);
+pub const NIGHT: Color32 = Color32::from_rgb(0x1B, 0x1E, 0x40);
+pub const MIDNIGHT: Color32 = Color32::from_rgb(0x12, 0x14, 0x2E);
+pub const DUSK: Color32 = Color32::from_rgb(0x33, 0x2C, 0x6E);
+pub const MOON: Color32 = Color32::from_rgb(0xEC, 0xEE, 0xF5);
+pub const SILVER: Color32 = Color32::from_rgb(0xB9, 0xBE, 0xD3);
+pub const GOLD: Color32 = Color32::from_rgb(0xD9, 0xAE, 0x5F);
+pub const ACCENT: Color32 = Color32::from_rgb(0x54, 0x47, 0xBE);
+pub const ACCENT_DEEP: Color32 = Color32::from_rgb(0x40, 0x35, 0x9C);
+pub const ACCENT_TINT: Color32 = Color32::from_rgb(0xEC, 0xEA, 0xFA);
 pub const NOTICE: Color32 = Color32::from_rgb(0xFF, 0xF1, 0xD6);
 
 pub const RADIUS: CornerRadius = CornerRadius::same(8);
@@ -25,21 +30,19 @@ pub const CONTROL_HEIGHT: f32 = 44.0;
 
 const SEMIBOLD: &str = "semibold";
 const BOLD: &str = "bold";
+const DISPLAY: &str = "display";
+const DISPLAY_FONT: &[u8] = include_bytes!("../assets/fonts/Fraunces72pt-SemiBold.ttf");
 
 pub fn semibold() -> FontFamily {
     FontFamily::Name(SEMIBOLD.into())
 }
 
-fn bold() -> FontFamily {
-    FontFamily::Name(BOLD.into())
+pub fn display() -> FontFamily {
+    FontFamily::Name(DISPLAY.into())
 }
 
 pub fn color(rgb: Rgb) -> Color32 {
     Color32::from_rgb(rgb.r, rgb.g, rgb.b)
-}
-
-pub fn title(text: impl Into<String>) -> RichText {
-    RichText::new(text).font(FontId::new(30.0, bold()))
 }
 
 pub fn heading(text: impl Into<String>) -> RichText {
@@ -108,7 +111,7 @@ fn visuals() -> Visuals {
     };
     visuals.extreme_bg_color = SURFACE;
     visuals.faint_bg_color = PANEL;
-    visuals.selection.bg_fill = GARNET;
+    visuals.selection.bg_fill = ACCENT;
     visuals.selection.stroke = Stroke::new(1.5, SURFACE);
     visuals.slider_trailing_fill = true;
     visuals.handle_shape = egui::style::HandleShape::Circle;
@@ -140,6 +143,7 @@ fn fonts() -> FontDefinitions {
         ("regular", perlune_export::FONT_REGULAR),
         (SEMIBOLD, perlune_export::FONT_SEMIBOLD),
         (BOLD, perlune_export::FONT_BOLD),
+        (DISPLAY, DISPLAY_FONT),
     ];
     for (name, bytes) in faces {
         fonts
@@ -150,7 +154,7 @@ fn fonts() -> FontDefinitions {
         .families
         .insert(FontFamily::Proportional, vec!["regular".to_owned()]);
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
-    for name in [SEMIBOLD, BOLD] {
+    for name in [SEMIBOLD, BOLD, DISPLAY] {
         fonts.families.insert(
             FontFamily::Name(name.into()),
             vec![name.to_owned(), "phosphor".to_owned()],

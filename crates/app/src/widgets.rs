@@ -9,9 +9,9 @@ pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
     ui.scope(|ui| {
         let widgets = &mut ui.visuals_mut().widgets;
         for (state, fill) in [
-            (&mut widgets.inactive, theme::GARNET),
-            (&mut widgets.hovered, theme::GARNET_DEEP),
-            (&mut widgets.active, theme::GARNET_DEEP),
+            (&mut widgets.inactive, theme::ACCENT),
+            (&mut widgets.hovered, theme::ACCENT_DEEP),
+            (&mut widgets.active, theme::ACCENT_DEEP),
         ] {
             state.weak_bg_fill = fill;
             state.bg_stroke = Stroke::NONE;
@@ -107,7 +107,7 @@ pub fn radio<T: PartialEq>(ui: &mut Ui, current: &mut T, value: T, label: &str) 
 
 fn mark_colors(ui: &mut Ui, selected: bool) {
     let (fill, border) = if selected {
-        (theme::GARNET, theme::GARNET)
+        (theme::ACCENT, theme::ACCENT)
     } else {
         (theme::SURFACE, theme::INK_SOFT)
     };
@@ -133,7 +133,7 @@ pub fn focus_ring(ui: &Ui, rect: egui::Rect) {
     ui.painter().rect_stroke(
         rect.shrink(1.0),
         RADIUS,
-        Stroke::new(2.5, theme::GARNET),
+        Stroke::new(2.5, theme::ACCENT),
         StrokeKind::Inside,
     );
 }
@@ -168,7 +168,7 @@ pub fn choice_card(
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, label));
     let (fill, border) = match (selected, response.hovered()) {
-        (true, _) => (theme::GARNET_TINT, Stroke::new(2.5, theme::GARNET)),
+        (true, _) => (theme::ACCENT_TINT, Stroke::new(2.5, theme::ACCENT)),
         (false, true) => (theme::SURFACE, Stroke::new(1.5, theme::INK_SOFT)),
         (false, false) => (theme::SURFACE, Stroke::new(1.0, theme::LINE)),
     };
@@ -225,7 +225,7 @@ pub fn steps(ui: &mut Ui, names: &[&str], current: usize) -> Option<usize> {
             if position > 0 {
                 let (rect, _) = ui.allocate_exact_size(vec2(28.0, 2.0), Sense::hover());
                 let color = if position <= current {
-                    theme::GARNET
+                    theme::ACCENT
                 } else {
                     theme::LINE
                 };
@@ -259,7 +259,7 @@ fn step(ui: &mut Ui, position: usize, name: &str, current: usize) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
     let center = pos2(rect.left() + 16.0, rect.center().y);
     let reached = position <= current;
-    let fill = if reached { theme::GARNET } else { theme::MAT };
+    let fill = if reached { theme::ACCENT } else { theme::MAT };
     let painter = ui.painter();
     painter.circle_filled(center, 15.0, fill);
     let number = if position < current {

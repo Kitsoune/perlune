@@ -152,7 +152,7 @@ fn bead_row(ui: &mut Ui, shared: &Shared, bead: &Bead, name: &str, selected: boo
     let painter = ui.painter();
     if selected || response.hovered() || response.has_focus() {
         let fill = if selected {
-            theme::GARNET_TINT
+            theme::ACCENT_TINT
         } else {
             theme::SURFACE
         };
@@ -501,7 +501,7 @@ fn field(ui: &mut Ui, label: &str, value: &mut String) {
 
 fn show_error(ui: &mut Ui, shared: &Shared, error: Option<Text>) {
     if let Some(error) = error {
-        ui.label(RichText::new(shared.text(error)).color(theme::GARNET));
+        ui.label(RichText::new(shared.text(error)).color(theme::ACCENT));
     }
 }
 

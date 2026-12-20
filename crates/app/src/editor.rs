@@ -546,7 +546,7 @@ impl EditorScreen {
             paint_numbers(&painter, pattern, view, area);
         }
         if let Some((cells, _, _)) = self.facts.blocking_cells() {
-            circle_cells(&painter, pattern, view, cells, theme::GARNET, true);
+            circle_cells(&painter, pattern, view, cells, theme::ACCENT, true);
         }
         circle_cells(&painter, pattern, view, &self.selection, theme::INK, false);
         if let (Tool::Select, Some(start), Some(end)) =
@@ -555,8 +555,8 @@ impl EditorScreen {
             painter.rect(
                 Rect::from_two_pos(start, end),
                 0.0,
-                theme::GARNET.gamma_multiply(0.12),
-                Stroke::new(1.5, theme::GARNET),
+                theme::ACCENT.gamma_multiply(0.12),
+                Stroke::new(1.5, theme::ACCENT),
                 StrokeKind::Inside,
             );
         }
@@ -734,7 +734,7 @@ fn stock_note(shared: &Shared, code: &str, usage: &Usage) -> (String, Color32) {
     let missing = shared.library.missing_beads(code, usage);
     if shared.library.stock_grams(code).is_some() && missing > 0 {
         let note = format!("{} {}", shared.text(Text::Missing), shared.integer(missing));
-        (note, theme::GARNET)
+        (note, theme::ACCENT)
     } else {
         (shared.grams(usage.grams()), theme::INK_SOFT)
     }

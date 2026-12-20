@@ -207,7 +207,7 @@ impl Cutout {
             self.search_subject(ui.ctx());
         }
         if let Some(problem) = self.problem {
-            ui.label(egui::RichText::new(shared.text(problem)).color(theme::GARNET));
+            ui.label(egui::RichText::new(shared.text(problem)).color(theme::ACCENT));
         }
     }
 
@@ -457,11 +457,11 @@ impl Cutout {
                 line.extend(hover);
             }
             painter.line(line.clone(), Stroke::new(4.0, theme::SURFACE));
-            painter.line(line.clone(), Stroke::new(2.0, theme::GARNET));
+            painter.line(line.clone(), Stroke::new(2.0, theme::ACCENT));
             if self.tool == Tool::Polygon {
                 for &point in &line[..self.points.len()] {
                     let ring = Stroke::new(2.0, theme::SURFACE);
-                    painter.circle(point, 6.0, theme::GARNET, ring);
+                    painter.circle(point, 6.0, theme::ACCENT, ring);
                 }
             }
         }
@@ -553,7 +553,7 @@ fn removed_overlay(mask: &Mask) -> ColorImage {
             let on_edge = (x + 1 < columns && kept(x + 1, y) != is_kept)
                 || (y + 1 < rows && kept(x, y + 1) != is_kept);
             pixels.push(match (is_kept, on_edge) {
-                (_, true) => theme::GARNET,
+                (_, true) => theme::ACCENT,
                 (true, false) => Color32::TRANSPARENT,
                 (false, false) => {
                     let is_stripe = (x + y) % 14 < 5;
@@ -575,7 +575,7 @@ mod tests {
         let overlay = removed_overlay(&mask);
         let at = |x: usize, y: usize| overlay.pixels()[y * overlay.resolution()[0] + x];
         assert_eq!(at(5, 5), Color32::TRANSPARENT);
-        assert_eq!(at(19, 5), theme::GARNET);
+        assert_eq!(at(19, 5), theme::ACCENT);
         assert!(at(30, 5).a() > 150);
     }
 

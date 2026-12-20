@@ -451,7 +451,7 @@ fn paint_lattice(ui: &Ui, lattice: &Lattice, rect: Rect, scale: f32, image: &Rgb
                 painter.circle(
                     pos2(center.x, center.y),
                     radius,
-                    theme::GARNET,
+                    theme::ACCENT,
                     Stroke::new(1.5, Color32::WHITE),
                 );
             }

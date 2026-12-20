@@ -548,7 +548,7 @@ impl CreateScreen {
         ui.label(theme::strong(shared.text(Text::BeadsToUse)));
         scope_choice(ui, shared, &mut self.scope, "conversion-scope");
         if self.scope == Scope::Stock && shared.library.owned().is_empty() {
-            ui.label(RichText::new(shared.text(Text::StockEmpty)).color(theme::GARNET));
+            ui.label(RichText::new(shared.text(Text::StockEmpty)).color(theme::ACCENT));
         }
         if self.fills_background() {
             ui.label(theme::strong(shared.text(Text::LoomBackground)));
@@ -897,7 +897,7 @@ pub fn drop_zone(ui: &mut Ui, shared: &Shared, area: Rect) -> Option<Action> {
         egui::WidgetInfo::labeled(egui::Role::Button, true, shared.text(Text::DropHint))
     });
     let border = if response.hovered() {
-        theme::GARNET
+        theme::ACCENT
     } else {
         theme::INK_SOFT
     };
@@ -922,7 +922,7 @@ pub fn drop_zone(ui: &mut Ui, shared: &Shared, area: Rect) -> Option<Action> {
         -44.0,
         icon::IMAGE,
         FontId::proportional(64.0),
-        theme::GARNET,
+        theme::ACCENT,
     );
     let title = FontId::new(22.0, theme::semibold());
     line(28.0, shared.text(Text::ChooseImage), title, theme::INK);

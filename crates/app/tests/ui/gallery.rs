@@ -22,70 +22,69 @@ fn sample(name: &str) -> PathBuf {
 #[test]
 #[ignore = "writes the pictures of the README"]
 fn gallery() {
-    let mut workshop = Workshop::open("gallery");
-    for name in ["sample-brooch", "sample-earrings", "sample-custom"] {
+    let mut workshop = Workshop::open_in_english("gallery");
+    for (name, title) in [
+        ("sample-brooch", "Ginger cat brooch"),
+        ("sample-earrings", "Nutcracker earrings"),
+        ("sample-custom", "Owl"),
+    ] {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/{name}.perlune"));
-        let copy = workshop.folder.join(match name {
-            "sample-brooch" => "Broche chat roux.perlune",
-            "sample-earrings" => "Boucles casse-noisette.perlune",
-            _ => "Hibou.perlune",
-        });
+        let copy = workshop.folder.join(format!("{title}.perlune"));
         std::fs::copy(source, &copy).unwrap();
         workshop.open_file(&copy);
-        workshop.click("Accueil");
+        workshop.click("Home");
     }
     workshop.harness.run_steps(60);
     capture(&mut workshop, "home.png");
 
-    workshop.click("Boucles d'oreilles");
+    workshop.click("Earrings");
     capture(&mut workshop, "format.png");
-    workshop.click("Continuer");
+    workshop.click("Continue");
     capture(&mut workshop, "drop.png");
     workshop.open_file(&sample("poppy.jpg"));
     workshop.wait_until_idle();
     capture(&mut workshop, "cutout.png");
-    workshop.click("Pinceau");
-    workshop.click("Enlever");
+    workshop.click("Brush");
+    workshop.click("Remove");
     workshop.drag(pos2(700.0, 300.0), pos2(900.0, 360.0));
-    workshop.click("Polygone");
+    workshop.click("Polygon");
     capture(&mut workshop, "cutout-brush.png");
 
     workshop.open_file(&sample("nutcracker.png"));
     workshop.wait_until_idle();
-    workshop.click_when_enabled("Continuer");
+    workshop.click_when_enabled("Continue");
     workshop.wait_until_idle();
     capture(&mut workshop, "motif.png");
-    workshop.click("Comparer");
-    workshop.click("Manuel");
+    workshop.click("Manual");
     workshop.wait_until_idle();
     capture(&mut workshop, "motif-manual.png");
-    workshop.click("Reconnaissance");
+    workshop.click("Recognition");
     workshop.wait_until_idle();
-    workshop.click_when_enabled("Créer le patron");
+    workshop.click_when_enabled("Create the pattern");
     workshop.harness.run_steps(120);
     capture(&mut workshop, "editor.png");
-    workshop.click("Exporter");
+    workshop.click("Export");
     capture(&mut workshop, "export.png");
 }
 
 #[test]
 #[ignore = "writes the pictures of the README"]
 fn small_window_gallery() {
-    let mut workshop = Workshop::open("small-gallery");
+    let mut workshop = Workshop::open_in_english("small-gallery");
     workshop.harness.set_size(vec2(1040.0, 680.0));
     workshop.settle();
     capture(&mut workshop, "small-home.png");
-    workshop.click("Réglages");
+    workshop.click("Settings");
     capture(&mut workshop, "small-settings.png");
     workshop.harness.key_press(egui::Key::Escape);
     workshop.settle();
     workshop.click("Bracelet");
     capture(&mut workshop, "small-format.png");
-    workshop.click("Continuer");
+    workshop.click("Continue");
     workshop.open_file(&sample("owl.png"));
     workshop.wait_until_idle();
     capture(&mut workshop, "small-cutout.png");
-    workshop.click_when_enabled("Continuer");
+    workshop.click_when_enabled("Continue");
     workshop.wait_until_idle();
     capture(&mut workshop, "small-motif.png");
 }
@@ -148,21 +147,23 @@ fn demonstration() {
     let _ = std::fs::remove_dir_all(&film_folder);
     std::fs::create_dir_all(film_folder).unwrap();
     let mut film = Film { frame: 0 };
-    let mut workshop = Workshop::open("film");
-    film.hold(&mut workshop, 16);
-    workshop.click("Boucles d'oreilles");
-    film.hold(&mut workshop, 12);
-    workshop.click("Continuer");
+    let mut workshop = Workshop::open_in_english("film");
+    workshop.harness.state_mut().replay_intro();
+    film.hold(&mut workshop, 26);
+    film.hold(&mut workshop, 10);
+    workshop.click("Earrings");
+    film.hold(&mut workshop, 10);
+    workshop.click("Continue");
     workshop.open_file(&sample("nutcracker.png"));
     workshop.wait_until_idle();
-    film.hold(&mut workshop, 14);
-    workshop.click_when_enabled("Continuer");
+    film.hold(&mut workshop, 12);
+    workshop.click_when_enabled("Continue");
     workshop.wait_until_idle();
-    for style in ["Reconnaissance", "Silhouette", "Couleurs", "Reconnaissance"] {
+    for style in ["Recognition", "Silhouette", "Colors", "Recognition"] {
         workshop.click(style);
         workshop.wait_until_idle();
         film.hold(&mut workshop, 10);
     }
-    workshop.click_when_enabled("Créer le patron");
+    workshop.click_when_enabled("Create the pattern");
     film.hold(&mut workshop, 34);
 }

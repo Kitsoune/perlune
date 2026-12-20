@@ -49,6 +49,8 @@ pub struct PerluneApp {
     departure: Option<Departure>,
     confirm_rework: bool,
     leaving: bool,
+    intro: Option<f64>,
+    shows_intro: bool,
 }
 
 impl PerluneApp {
@@ -64,7 +66,18 @@ impl PerluneApp {
             departure: None,
             confirm_rework: false,
             leaving: false,
+            intro: None,
+            shows_intro: true,
         }
+    }
+
+    pub fn skip_intro(&mut self) {
+        self.shows_intro = false;
+    }
+
+    pub fn replay_intro(&mut self) {
+        self.shows_intro = true;
+        self.intro = None;
     }
 
     pub fn open_file(&mut self, ctx: &Context, path: &Path) {
@@ -482,6 +495,22 @@ impl eframe::App for PerluneApp {
         self.toast(ui);
         self.handle_files(ui);
         self.announce_work();
+        if self.shows_intro {
+            let now = ui.input(|input| input.time);
+            let elapsed = (now - *self.intro.get_or_insert(now)) as f32;
+            let skipped = ui.input(|input| {
+                input.pointer.any_click()
+                    || input
+                        .events
+                        .iter()
+                        .any(|event| matches!(event, egui::Event::Key { pressed: true, .. }))
+            });
+            if skipped || !self.home.intro(ui, &self.shared, elapsed) {
+                self.shows_intro = false;
+            }
+            ui.ctx().request_repaint();
+            return;
+        }
         if let Some(action) = action {
             self.perform(ui.ctx(), action);
         }

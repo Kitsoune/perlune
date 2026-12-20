@@ -36,6 +36,8 @@ texts! {
     CustomHint: "Vos propres dimensions", "Your own dimensions";
     HaveBeadwork: "À partir d'un ouvrage", "From finished beadwork";
     RebuildTitle: "Retrouver un patron", "Recover a pattern";
+    Tagline: "Vos images deviennent des patrons de perles à tisser.", "Your pictures become bead patterns you can weave.";
+    MadeBy: "Créé par Kitsoune · KITS Progress Inc.", "Made by Kitsoune · KITS Progress Inc.";
     BeadworkFound: "Cette photo montre déjà un ouvrage en perles", "This photo already shows beadwork";
     BeadworkHint: "Perlune peut relire son patron perle par perle au lieu de le redessiner.", "Perlune can read its pattern bead by bead instead of redrawing it.";
     BeadworkRead: "Relire les perles", "Read the beads";

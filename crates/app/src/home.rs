@@ -4,8 +4,9 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
 use egui::{
-    Align, Align2, Color32, Context, CursorIcon, FontId, Frame, Layout, Margin, Popup, Rect,
-    Response, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, Context, CornerRadius, CursorIcon, FontId, Frame, Id, LayerId, Layout,
+    Margin, Mesh, Order, Popup, Rect, Response, RichText, Role, ScrollArea, Sense, Shape, Stroke,
+    StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 use perlune_core::format::Creation;
@@ -15,7 +16,6 @@ use perlune_core::project::Project;
 
 use crate::action::Action;
 use crate::bead_art::{Look, PatternPainter, Placement};
-use crate::beads::bar_frame;
 use crate::shared::Shared;
 use crate::texts::Text;
 use crate::theme::{self, RADIUS};
@@ -25,6 +25,7 @@ const SMALLEST_TILE: f32 = 292.0;
 const LARGEST_TILE: f32 = 440.0;
 const LIBRARY_HEIGHT: f32 = 360.0;
 const GAP: f32 = 18.0;
+const NIGHT_OVERLAP: f32 = 120.0;
 
 struct Sample {
     pattern: Pattern,
@@ -133,49 +134,121 @@ impl HomeScreen {
     pub fn show(&mut self, ui: &mut Ui, shared: &mut Shared) -> Option<Action> {
         self.load_shelf(ui.ctx(), shared.recent());
         let mut action = None;
-        egui::Panel::top("home-top")
-            .frame(bar_frame())
-            .show(ui, |ui| {
-                action = self.top_bar(ui, shared);
-            });
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(theme::PANEL).inner_margin(Margin {
-                left: 48,
-                right: 36,
-                top: 28,
-                bottom: 12,
-            }))
+            .frame(Frame::new().fill(theme::PANEL))
             .show(ui, |ui| {
                 ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                    ui.set_width(ui.available_width() - 12.0);
-                    ui.label(theme::title(shared.text(Text::HomeTitle)));
-                    ui.add_space(8.0);
-                    action = action.take().or(self.creations(ui, shared));
-                    ui.add_space(26.0);
-                    action = action.take().or(self.library(ui, shared));
+                    let full = ui.max_rect();
+                    let backdrop = ui.painter().add(Shape::Noop);
+                    let mut night_bottom = full.top();
+                    Frame::new()
+                        .inner_margin(Margin {
+                            left: 48,
+                            right: 36,
+                            top: 22,
+                            bottom: 28,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width() - 12.0);
+                            action = self.hero(ui, shared);
+                            ui.add_space(26.0);
+                            ui.label(
+                                RichText::new(shared.text(Text::HomeTitle))
+                                    .font(FontId::new(26.0, theme::semibold()))
+                                    .color(theme::MOON),
+                            );
+                            ui.add_space(10.0);
+                            night_bottom = ui.cursor().top() + NIGHT_OVERLAP;
+                            action = action.take().or(self.creations(ui, shared));
+                            ui.add_space(30.0);
+                            action = action.take().or(self.library(ui, shared));
+                        });
+                    let night = Rect::from_x_y_ranges(full.x_range(), full.top()..=night_bottom);
+                    ui.painter().set(backdrop, night_sky(night));
                 });
             });
         action
     }
 
-    fn top_bar(&self, ui: &mut Ui, shared: &mut Shared) -> Option<Action> {
+    pub fn intro(&self, ui: &Ui, shared: &Shared, elapsed: f32) -> bool {
+        const WEAVING: f32 = 1.1;
+        const NAME: (f32, f32) = (0.75, 1.35);
+        const FADE: (f32, f32) = (1.9, 2.35);
+        let stage = |(from, to): (f32, f32)| ease(((elapsed - from) / (to - from)).clamp(0.0, 1.0));
+        let opacity = 1.0 - stage(FADE);
+        let layer = LayerId::new(Order::Foreground, Id::unique("intro"));
+        let mut painter = ui.ctx().layer_painter(layer);
+        painter.set_opacity(opacity);
+        let area = ui.ctx().content_rect();
+        painter.add(night_sky(area));
+        let size = (area.height() * 0.3).clamp(140.0, 240.0);
+        let moon = Rect::from_center_size(area.center() - vec2(0.0, size * 0.35), vec2(size, size));
+        painter.circle_filled(
+            moon.center(),
+            size * 0.62,
+            theme::SILVER.gamma_multiply(0.08),
+        );
+        self.logo.painter.paint(
+            &painter,
+            &shared.art,
+            &self.logo.pattern,
+            0,
+            Placement::fit(moon, self.logo.pattern.grid()),
+            Look {
+                revealed: stage((0.0, WEAVING)),
+                ..Look::default()
+            },
+        );
+        let name = stage(NAME);
+        painter.text(
+            pos2(area.center().x, moon.bottom() + 46.0 + (1.0 - name) * 14.0),
+            Align2::CENTER_CENTER,
+            "Perlune",
+            FontId::new(64.0, theme::display()),
+            theme::MOON.gamma_multiply(name),
+        );
+        painter.text(
+            pos2(area.center().x, moon.bottom() + 96.0),
+            Align2::CENTER_CENTER,
+            shared.text(Text::Tagline),
+            FontId::proportional(18.0),
+            theme::SILVER.gamma_multiply(stage((1.1, 1.6))),
+        );
+        elapsed < FADE.1
+    }
+
+    fn hero(&self, ui: &mut Ui, shared: &mut Shared) -> Option<Action> {
         let mut action = None;
         ui.horizontal(|ui| {
-            let (logo, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
+            let (logo, _) = ui.allocate_exact_size(vec2(84.0, 84.0), Sense::hover());
+            ui.painter()
+                .circle_filled(logo.center(), 50.0, theme::SILVER.gamma_multiply(0.08));
             self.logo.paint(ui, shared, logo);
-            ui.label(theme::heading("Perlune").size(24.0));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let settings = shared.text(Text::Settings);
-                let opener = icon_button(ui, icon::GEAR, settings, true);
-                settings_menu(&opener, shared);
-                let beads = format!("{}  {}", icon::DOTS_NINE, shared.text(Text::MyBeads));
-                if quiet_button(ui, &beads).clicked() {
-                    action = Some(Action::ShowBeads);
-                }
-                let open = format!("{}  {}", icon::FOLDER_OPEN, shared.text(Text::OpenPattern));
-                if quiet_button(ui, &open).clicked() {
-                    action = Some(Action::ChooseProject);
-                }
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("Perlune")
+                        .font(FontId::new(48.0, theme::display()))
+                        .color(theme::MOON),
+                );
+                ui.label(RichText::new(shared.text(Text::Tagline)).color(theme::SILVER));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                ui.scope(|ui| {
+                    on_night(ui);
+                    let settings = shared.text(Text::Settings);
+                    let opener = icon_button(ui, icon::GEAR, settings, true);
+                    settings_menu(&opener, shared);
+                    let beads = format!("{}  {}", icon::DOTS_NINE, shared.text(Text::MyBeads));
+                    if quiet_button(ui, &beads).clicked() {
+                        action = Some(Action::ShowBeads);
+                    }
+                    let open = format!("{}  {}", icon::FOLDER_OPEN, shared.text(Text::OpenPattern));
+                    if quiet_button(ui, &open).clicked() {
+                        action = Some(Action::ChooseProject);
+                    }
+                });
             });
         });
         action
@@ -269,6 +342,16 @@ fn settings_menu(opener: &Response, shared: &mut Shared) {
                 shared.show_activity(ui.ctx(), is_shown);
             }
             ui.label(theme::soft(shared.text(Text::DiscordHint)).size(15.0));
+            ui.separator();
+            ui.label(theme::strong(format!(
+                "Perlune {}",
+                env!("CARGO_PKG_VERSION")
+            )));
+            ui.label(theme::soft(shared.text(Text::MadeBy)));
+            ui.hyperlink_to(
+                "github.com/Kitsoune/perlune",
+                "https://github.com/Kitsoune/perlune",
+            );
         });
 }
 
@@ -277,7 +360,7 @@ fn tile(ui: &mut Ui, label: &str, size: egui::Vec2) -> (Rect, Response) {
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let is_active = response.hovered() || response.has_focus();
     let border = if is_active {
-        Stroke::new(2.0, theme::GARNET)
+        Stroke::new(2.0, theme::ACCENT)
     } else {
         Stroke::new(1.0, theme::LINE)
     };
@@ -407,13 +490,13 @@ fn rebuild_tile(ui: &mut Ui, shared: &Shared) -> Response {
     let (rect, response) = tile(ui, title, vec2(ui.available_width(), 112.0));
     let badge = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(72.0, 92.0));
     let painter = ui.painter();
-    painter.rect_filled(badge, 6.0, theme::GARNET_TINT);
+    painter.rect_filled(badge, 6.0, theme::ACCENT_TINT);
     painter.text(
         badge.center(),
         Align2::CENTER_CENTER,
         icon::CAMERA,
         FontId::proportional(38.0),
-        theme::GARNET,
+        theme::ACCENT,
     );
     let left = badge.right() + 14.0;
     let room = rect.right() - left - 12.0;
@@ -432,6 +515,66 @@ fn rebuild_tile(ui: &mut Ui, shared: &Shared) -> Response {
     );
     painter.galley(pos2(left, rect.top() + 44.0), hint, theme::INK_SOFT);
     response
+}
+
+fn on_night(ui: &mut Ui) {
+    let visuals = ui.visuals_mut();
+    visuals.override_text_color = Some(theme::MOON);
+    for state in [
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+        &mut visuals.widgets.open,
+    ] {
+        state.weak_bg_fill = Color32::from_white_alpha(28);
+        state.bg_fill = Color32::from_white_alpha(28);
+        state.bg_stroke = Stroke::NONE;
+        state.fg_stroke = Stroke::new(1.5, theme::MOON);
+    }
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.5, theme::MOON);
+}
+
+fn night_sky(area: Rect) -> Shape {
+    const BEADS: u32 = 46;
+    let mut mesh = Mesh::default();
+    let corners = [
+        (area.left_top(), theme::NIGHT),
+        (area.right_top(), theme::DUSK),
+        (area.right_bottom(), theme::NIGHT),
+        (area.left_bottom(), theme::MIDNIGHT),
+    ];
+    for (position, color) in corners {
+        mesh.colored_vertex(position, color);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    let mut shapes = vec![Shape::mesh(mesh)];
+    for index in 0..BEADS {
+        let hash = index.wrapping_mul(2_654_435_761).rotate_left(13) ^ 0x9E37_79B9;
+        let x = (hash % 1000) as f32 / 1000.0;
+        let y = ((hash / 1000) % 1000) as f32 / 1000.0;
+        let center = pos2(
+            area.left() + area.width() * x,
+            area.top() + area.height() * (0.08 + 0.6 * y),
+        );
+        let (color, size) = if index % 9 == 0 {
+            (theme::GOLD.gamma_multiply(0.55), 6.0)
+        } else {
+            (
+                theme::SILVER.gamma_multiply(0.12 + (hash % 7) as f32 * 0.03),
+                4.0 + (hash % 3) as f32,
+            )
+        };
+        shapes.push(Shape::rect_filled(
+            Rect::from_center_size(center, vec2(size * 1.2, size)),
+            CornerRadius::same((size / 2.5) as u8),
+            color,
+        ));
+    }
+    Shape::Vec(shapes)
+}
+
+fn ease(progress: f32) -> f32 {
+    progress * progress * (3.0 - 2.0 * progress)
 }
 
 pub fn drop_overlay(ui: &Ui, shared: &Shared) {

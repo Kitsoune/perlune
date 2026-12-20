@@ -18,14 +18,28 @@ pub struct Workshop {
 
 impl Workshop {
     pub fn open(name: &str) -> Self {
+        Self::open_with(name, "{}")
+    }
+
+    pub fn open_in_english(name: &str) -> Self {
+        Self::open_with(name, r#"{"language": "english"}"#)
+    }
+
+    fn open_with(name: &str, settings: &str) -> Self {
         let folder = std::env::temp_dir().join(format!("perlune-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let data = folder.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("settings.json"), settings).unwrap();
         let harness = Harness::builder()
             .with_size(vec2(1320.0, 860.0))
             .with_max_steps(400)
-            .build_eframe(move |creation| PerluneApp::new(&creation.egui_ctx, data));
+            .build_eframe(move |creation| {
+                let mut app = PerluneApp::new(&creation.egui_ctx, data);
+                app.skip_intro();
+                app
+            });
         let mut workshop = Self { harness, folder };
         workshop.settle();
         workshop
