@@ -2,6 +2,19 @@
 
 All notable changes to Perlune are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] - Unreleased
+
+### Added
+
+- A visual identity drawn from the logo: night blue and violet, moon silver, and the Fraunces typeface for the name.
+- A short opening animation: the moon is woven row by row, then the name appears. A click skips it.
+- The settings show the version and the author, Kitsoune (KITS Progress Inc.).
+
+### Changed
+
+- New home screen with a night sky header.
+- The README pictures and animation show the English interface.
+
 ## [0.2.1] - 2026-12-20
 
 ### Added

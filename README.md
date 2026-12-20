@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Drawings of a nutcracker, a cat and an owl, each next to its bead pattern" width="100%">
+  <img src="docs/images/banner.png" alt="Perlune, with its woven moon logo and three bead patterns on a night sky" width="100%">
 </p>
 
 <h1 align="center">Perlune</h1>
@@ -26,6 +26,10 @@ Perlune computes the chart instead. Every cell is a bead that exists, sits where
 </p>
 
 ## What it does
+
+<p align="center">
+  <img src="docs/images/home.png" alt="The home screen of Perlune" width="100%">
+</p>
 
 - **Starts from the object.** Earrings up to 15 × 30 beads, bracelets, brooches in three sizes, or your own dimensions.
 - **Finds the subject.** Automatic detection, then brush, eraser, lasso, polygon, magic wand and area tools to correct it.

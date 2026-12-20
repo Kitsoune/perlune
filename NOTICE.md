@@ -8,6 +8,7 @@ Each color is the average of the official product photo of that reference. It is
 
 ## Fonts and icons
 
+- [Fraunces](https://github.com/undercasetype/Fraunces) by Undercase Type, used for the Perlune name, SIL Open Font License 1.1, see `crates/app/assets/fonts/OFL.txt`
 - [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next), SIL Open Font License 1.1, see `crates/export/assets/fonts/OFL.txt`
 - [Phosphor Icons](https://phosphoricons.com/), MIT, through `egui-phosphor`
 
