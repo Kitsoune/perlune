@@ -26,8 +26,15 @@ jobs:
       - run: cargo build --release --package perlune --locked
       - name: Build the installer
         run: |
-          choco install innosetup --no-progress --yes
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=$env:VERSION installer\perlune.iss
+          $folders = ${env:ProgramFiles(x86)}, $env:ProgramFiles
+          $find = { Get-ChildItem $folders -Filter "Inno Setup*" -Directory | Get-ChildItem -Filter ISCC.exe | Select-Object -First 1 }
+          $compiler = & $find
+          if (-not $compiler) {
+            choco install innosetup --no-progress --yes
+            $compiler = & $find
+          }
+          if (-not $compiler) { throw "Inno Setup is missing" }
+          & $compiler.FullName /DAppVersion=$env:VERSION installer\perlune.iss
           if ($LASTEXITCODE -ne 0) { throw "The installer failed to build" }
       - name: Collect the files
         run: |
@@ -38,7 +45,8 @@ jobs:
           $section = [regex]::Match($notes, "(?ms)^## \[$([regex]::Escape($env:VERSION))\].*?\r?\n(.*?)(?=^## \[|\z)")
           if (-not $section.Success) { throw "CHANGELOG.md has no section for $env:VERSION" }
           $section.Groups[1].Value.Trim() | Set-Content notes.md -Encoding utf8
-          Get-ChildItem dist | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content dist\SHA256SUMS.txt
+          $sums = Get-ChildItem dist | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" }
+          $sums | Set-Content dist\SHA256SUMS.txt
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
