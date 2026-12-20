@@ -2586,7 +2586,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "perlune"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "directories",
  "eframe",
@@ -2607,7 +2607,7 @@ dependencies = [
 
 [[package]]
 name = "perlune-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "image",
@@ -2619,7 +2619,7 @@ dependencies = [
 
 [[package]]
 name = "perlune-export"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "image",
  "krilla",
@@ -2631,7 +2631,7 @@ dependencies = [
 
 [[package]]
 name = "perlune-presence"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde_json",
  "windows-sys 0.61.2",
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "perlune-vision"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "image",
  "perlune-core",

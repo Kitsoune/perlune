@@ -2,6 +2,20 @@
 
 All notable changes to Perlune are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-20
+
+### Added
+
+- A photo of finished beadwork given to the creation path is recognized, and Perlune offers to read its pattern bead by bead instead of redrawing it.
+- Faces drawn like a beader would: eyes level, nose and mouth on the axis, cheeks in mirror, with their own colors.
+
+### Changed
+
+- Shadows, highlights and outlines are flattened before conversion, so they no longer turn into stray beads.
+- Separate shapes, such as a pompom next to a beard, keep a gap between them.
+- Colors keep their hue: a bright red no longer turns orange.
+- Conversion is about twice as fast.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
