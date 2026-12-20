@@ -9,7 +9,7 @@ repository.workspace = true
 
 [dependencies]
 directories = "6"
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "glow"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "glow", "wgpu"] }
 egui = "0.38.1"
 egui-phosphor = "0.15"
 image.workspace = true
