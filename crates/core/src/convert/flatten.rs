@@ -417,7 +417,7 @@ impl Canvas {
     }
 }
 
-fn is_shadow(first: Lab, second: Lab) -> bool {
+pub(crate) fn is_shadow(first: Lab, second: Lab) -> bool {
     const PALE: f32 = 55.0;
     const COLORFUL: f32 = 20.0;
     const DEEPEST: f32 = 34.0;

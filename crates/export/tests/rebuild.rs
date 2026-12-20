@@ -86,6 +86,10 @@ fn bead_at(pattern: &Pattern, row: i32, half_column: i32) -> Option<&Bead> {
 }
 
 fn agreement(expected: &Pattern, found: &Pattern) -> f32 {
+    agreement_within(expected, found, 20.0)
+}
+
+fn agreement_within(expected: &Pattern, found: &Pattern, tolerance: f32) -> f32 {
     let grid = expected.grid();
     let offsets = (-6..=6).flat_map(|row| (-8..=8).map(move |half| (row, half)));
     offsets
@@ -99,7 +103,9 @@ fn agreement(expected: &Pattern, found: &Pattern) -> f32 {
                     let read = bead_at(found, row + row_offset, half + half_offset);
                     match (wanted, read) {
                         (None, None) => true,
-                        (Some(a), Some(b)) => delta_e(a.color.to_lab(), b.color.to_lab()) < 20.0,
+                        (Some(a), Some(b)) => {
+                            delta_e(a.color.to_lab(), b.color.to_lab()) < tolerance
+                        }
                         _ => false,
                     }
                 })
@@ -233,4 +239,28 @@ fn a_metal_hook_above_the_work_is_not_read_as_beads() {
     let found = estimate(&photo).expect("a lattice is found");
     let rebuilt = rebuild(&photo, &found.lattice, &beads(&CODES), 6).unwrap();
     assert_eq!(rebuilt.pattern.grid().rows(), work.grid().rows());
+}
+
+#[test]
+fn lighting_and_shadows_do_not_change_the_colors_read() {
+    let work = known_work(Technique::BrickStitch);
+    for (name, tint) in [
+        ("dim", [0.74, 0.74, 0.74]),
+        ("warm", [0.9, 0.8, 0.66]),
+        ("cool", [0.76, 0.82, 0.9]),
+    ] {
+        let mut photo = photographed(&work, 2.0, 14.0, 4.0);
+        for pixel in photo.pixels_mut() {
+            for channel in 0..3 {
+                pixel[channel] = (f32::from(pixel[channel]) * tint[channel]) as u8;
+            }
+        }
+        let found = estimate(&photo).expect("a lattice is found");
+        let rebuilt = rebuild(&photo, &found.lattice, catalog(), 6).unwrap();
+        let agreement = agreement_within(&work, &rebuilt.pattern, 12.0);
+        let colors = rebuilt.pattern.usage().len();
+        println!("{name}: agreement {agreement:.3}, {colors} colors");
+        assert!(agreement > 0.95, "{name}: {agreement}");
+        assert_eq!(colors, work.usage().len(), "{name}");
+    }
 }

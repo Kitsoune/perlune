@@ -20,6 +20,8 @@ use crate::photo::{shrink_to_fit, trim};
 use crate::stitchable::make_stitchable;
 use crate::weave::{Grid, Technique};
 
+pub(crate) use self::flatten::is_shadow;
+
 pub const MAX_COLORS: usize = 60;
 const SOFTNESS: f32 = 10.0;
 

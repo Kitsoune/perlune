@@ -1,6 +1,6 @@
 use crate::bead::Bead;
 use crate::color::{Lab, Rgb, delta_e};
-use crate::convert::pick_beads;
+use crate::convert::{is_shadow, pick_beads};
 use crate::pattern::{Pattern, Slot};
 use crate::stitchable::keep_largest_piece;
 use crate::weave::{Cell, Grid, MAX_SIDE, MIN_SIDE, Technique, pitch_mm};
@@ -649,6 +649,7 @@ struct ReadBead {
     row: i32,
     half_column: i32,
     color: Lab,
+    raw: [f32; 3],
     spread: f32,
 }
 
@@ -659,9 +660,16 @@ pub fn rebuild(
     max_colors: usize,
 ) -> Result<Rebuilt, RebuildError> {
     let relief = Relief::new(image);
-    let read: Vec<ReadBead> = rows_and_columns(&relief, lattice)
-        .filter_map(|(row, half_column)| read_bead(image, lattice, row, half_column))
-        .collect();
+    let read_all = |gains: [f32; 3]| -> Vec<ReadBead> {
+        rows_and_columns(&relief, lattice)
+            .filter_map(|position| read_bead(image, lattice, position, gains))
+            .collect()
+    };
+    let read = read_all(NO_GAIN);
+    let read = match white_gains(&read) {
+        Some(gains) => read_all(gains),
+        None => read,
+    };
     let read = without_hanging_parts(image, lattice, read);
     if read.len() < 4 || available.is_empty() {
         return Err(RebuildError::NoBeads);
@@ -687,15 +695,29 @@ pub fn rebuild(
         }
     }
     keep_largest_piece(&placement.grid, &mut beads);
+    merge_shadows(&placement.grid, &mut beads, &labs);
     doubtful.retain(|&cell| {
         placement
             .grid
             .index(cell)
             .is_some_and(|index| beads[index].is_some())
     });
-    let palette = chosen
+    let used: Vec<usize> = (0..chosen.len())
+        .filter(|&slot| beads.contains(&Some(slot as Slot)))
+        .collect();
+    let beads = beads
+        .into_iter()
+        .map(|bead| {
+            bead.and_then(|slot| {
+                used.iter()
+                    .position(|&known| known == usize::from(slot))
+                    .map(|slot| slot as Slot)
+            })
+        })
+        .collect();
+    let palette = used
         .iter()
-        .map(|&index| available[index].clone())
+        .map(|&slot| available[chosen[slot]].clone())
         .collect();
     let pattern =
         Pattern::new(placement.grid, palette, beads).map_err(|_| RebuildError::NoBeads)?;
@@ -706,6 +728,90 @@ pub fn rebuild(
         first_row: placement.first_row,
         first_half_column: placement.first_half_column,
     })
+}
+
+const NO_GAIN: [f32; 3] = [1.0, 1.0, 1.0];
+
+fn white_gains(read: &[ReadBead]) -> Option<[f32; 3]> {
+    const NEUTRAL: f32 = 24.0;
+    const PALEST: f32 = 50.0;
+    const NEAR_TOP: f32 = 8.0;
+    const SMALLEST_SHARE: f32 = 0.06;
+    const LARGEST_EXPOSURE: f32 = 2.5;
+    const LARGEST_CAST: f32 = 1.6;
+    const WHITE: Rgb = Rgb::new(0xEB, 0xE9, 0xED);
+    let brightest = read
+        .iter()
+        .map(|bead| bead.color.l)
+        .fold(f32::MIN, f32::max);
+    let whites: Vec<&ReadBead> = read
+        .iter()
+        .filter(|bead| bead.color.chroma() < NEUTRAL && bead.color.l > PALEST)
+        .filter(|bead| bead.color.l > brightest - NEAR_TOP)
+        .collect();
+    if (whites.len() as f32) < read.len() as f32 * SMALLEST_SHARE {
+        return None;
+    }
+    let mut sum = [0.0; 3];
+    for bead in &whites {
+        for (total, value) in sum.iter_mut().zip(bead.raw) {
+            *total += value;
+        }
+    }
+    let count = whites.len() as f32;
+    let target = WHITE.to_linear();
+    let mean = sum.map(|total| total / count);
+    let luminance = |rgb: [f32; 3]| 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    let exposure = (luminance(target) / luminance(mean).max(1e-3))
+        .clamp(1.0 / LARGEST_EXPOSURE, LARGEST_EXPOSURE);
+    let gains: [f32; 3] = std::array::from_fn(|channel| {
+        let balance = target[channel] / mean[channel].max(1e-3) / exposure;
+        exposure * balance.clamp(1.0 / LARGEST_CAST, LARGEST_CAST)
+    });
+    Some(gains)
+}
+
+fn merge_shadows(grid: &Grid, beads: &mut [Option<Slot>], colors: &[Lab]) {
+    const RAREST_SHARE: f32 = 0.2;
+    const OUTLINE_SHARE: f32 = 0.5;
+    const SAME_CHROMA: f32 = 10.0;
+    let total = beads.iter().flatten().count().max(1) as f32;
+    let mut counts = vec![0_usize; colors.len()];
+    let mut on_outline = vec![0_usize; colors.len()];
+    for cell in grid.cells() {
+        let Some(slot) = grid.index(cell).and_then(|index| beads[index]) else {
+            continue;
+        };
+        counts[usize::from(slot)] += 1;
+        let neighbors: Vec<Cell> = grid.neighbors(cell).collect();
+        let is_outline = neighbors.len() < 6
+            || neighbors
+                .iter()
+                .any(|&near| grid.index(near).is_none_or(|index| beads[index].is_none()));
+        on_outline[usize::from(slot)] += usize::from(is_outline);
+    }
+    let target: Vec<Option<Slot>> = (0..colors.len())
+        .map(|slot| {
+            let is_rare = (counts[slot] as f32) < total * RAREST_SHARE;
+            let is_edge = on_outline[slot] as f32 >= counts[slot] as f32 * OUTLINE_SHARE;
+            if counts[slot] == 0 || !is_rare || !is_edge {
+                return None;
+            }
+            (0..colors.len())
+                .filter(|&other| other != slot && counts[other] >= counts[slot] * 2)
+                .filter(|&other| {
+                    let (shade, color) = (colors[slot], colors[other]);
+                    is_shadow(shade, color) && (shade.chroma() - color.chroma()).abs() < SAME_CHROMA
+                })
+                .max_by_key(|&other| counts[other])
+                .map(|other| other as Slot)
+        })
+        .collect();
+    for bead in beads.iter_mut() {
+        if let Some(merged) = bead.and_then(|slot| target[usize::from(slot)]) {
+            *bead = Some(merged);
+        }
+    }
 }
 
 fn match_color(color: Lab, palette: &[Lab]) -> (Slot, bool) {
@@ -721,11 +827,17 @@ fn match_color(color: Lab, palette: &[Lab]) -> (Slot, bool) {
     (ranked.first().map_or(0, |best| best.1), is_clear)
 }
 
-fn read_bead(image: &RgbaImage, lattice: &Lattice, row: i32, half_column: i32) -> Option<ReadBead> {
+fn read_bead(
+    image: &RgbaImage,
+    lattice: &Lattice,
+    (row, half_column): (i32, i32),
+    gains: [f32; 3],
+) -> Option<ReadBead> {
     const SAMPLES: i32 = 7;
     const REACH: f32 = 0.3;
     const SMALLEST_PRESENCE: f32 = 0.55;
     let mut colors = Vec::new();
+    let mut raw = [0.0; 3];
     let mut present = 0.0;
     let mut total = 0.0;
     for (across, down) in (0..SAMPLES).flat_map(|a| (0..SAMPLES).map(move |b| (a, b))) {
@@ -743,7 +855,13 @@ fn read_bead(image: &RgbaImage, lattice: &Lattice, row: i32, half_column: i32) -
         if pixel[3] >= 128 {
             present += 1.0;
             if dx.abs() <= REACH && dy.abs() <= REACH {
-                colors.push(Rgb::new(pixel[0], pixel[1], pixel[2]).to_lab());
+                let linear = Rgb::new(pixel[0], pixel[1], pixel[2]).to_linear();
+                for (total, value) in raw.iter_mut().zip(linear) {
+                    *total += value;
+                }
+                colors.push(Lab::from_linear(std::array::from_fn(|channel| {
+                    (linear[channel] * gains[channel]).min(1.0)
+                })));
             }
         }
     }
@@ -751,6 +869,7 @@ fn read_bead(image: &RgbaImage, lattice: &Lattice, row: i32, half_column: i32) -
         return None;
     }
     let color = median(&colors);
+    let raw = raw.map(|total| total / colors.len() as f32);
     let spread = colors
         .iter()
         .map(|&sample| sample.distance_squared(color).sqrt())
@@ -760,6 +879,7 @@ fn read_bead(image: &RgbaImage, lattice: &Lattice, row: i32, half_column: i32) -
         row,
         half_column,
         color,
+        raw,
         spread,
     })
 }

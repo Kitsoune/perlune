@@ -7,6 +7,8 @@ All notable changes to Perlune are listed here. Versions follow [Semantic Versio
 ### Changed
 
 - When reading a photo of beadwork, a metal hook above or below the work is no longer read as beads.
+- Reading corrects the exposure and the color cast of the photo using the white beads, so white stays white under warm, cool or dim light.
+- Shaded beads along the outline of the work are read as their real color instead of a darker one.
 - The isolation step of the reading explains how to keep light beads on a light background.
 - When two separate shapes of the same color touch, the smaller one keeps its beads, so a pompom stays visible next to a beard.
 
