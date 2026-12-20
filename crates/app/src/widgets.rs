@@ -138,6 +138,25 @@ pub fn focus_ring(ui: &Ui, rect: egui::Rect) {
     );
 }
 
+pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: &mut T, options: &[(T, &str)]) {
+    let gap = 8.0;
+    let width = (ui.available_width() - gap * (options.len() - 1) as f32) / options.len() as f32;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for &(value, label) in options {
+            ui.allocate_ui(vec2(width, CONTROL_HEIGHT), |ui| {
+                let selected = *current == value;
+                let response = choice_card(ui, label, selected, CONTROL_HEIGHT, |ui| {
+                    ui.centered_and_justified(|ui| ui.label(theme::strong(label).size(16.0)));
+                });
+                if response.clicked() {
+                    *current = value;
+                }
+            });
+        }
+    });
+}
+
 pub fn choice_card(
     ui: &mut Ui,
     label: &str,
@@ -160,7 +179,7 @@ pub fn choice_card(
     }
     let mut inner = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(rect.shrink(12.0))
+            .max_rect(rect.shrink2(vec2(12.0, (height * 0.14).min(12.0))))
             .layout(Layout::left_to_right(Align::Center)),
     );
     inner.style_mut().interaction.selectable_labels = false;

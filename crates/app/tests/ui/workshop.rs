@@ -87,14 +87,26 @@ impl Workshop {
         self.settle();
     }
 
+    pub fn read_beadwork(&mut self, path: &Path) {
+        let ctx = self.harness.ctx.clone();
+        self.harness.state_mut().read_beadwork(&ctx, path);
+        self.settle();
+    }
+
     pub fn drag(&mut self, from: Pos2, to: Pos2) {
-        self.press(from, true);
-        for step in 1..=6 {
-            let position = from + (to - from) * (step as f32 / 6.0);
-            self.harness.event(Event::PointerMoved(position));
-            self.harness.run_steps(1);
+        self.drag_along(&[from, to]);
+    }
+
+    pub fn drag_along(&mut self, points: &[Pos2]) {
+        self.press(points[0], true);
+        for leg in points.windows(2) {
+            for step in 1..=6 {
+                let position = leg[0] + (leg[1] - leg[0]) * (step as f32 / 6.0);
+                self.harness.event(Event::PointerMoved(position));
+                self.harness.run_steps(1);
+            }
         }
-        self.press(to, false);
+        self.press(points[points.len() - 1], false);
         self.settle();
     }
 
@@ -126,12 +138,26 @@ impl Workshop {
         path
     }
 
-    pub fn create_default_pattern(&mut self) {
+    pub fn reach_motif_step(&mut self) {
         let picture = self.picture();
         self.open_file(&picture);
         self.click("Continuer");
-        self.click("Continuer");
+        self.wait_until_idle();
+        self.click_when_enabled("Continuer");
+        self.wait_until_idle();
+    }
+
+    pub fn create_default_pattern(&mut self) {
+        self.reach_motif_step();
         self.click_when_enabled("Créer le patron");
+        self.harness.run_steps(90);
+    }
+
+    pub fn selected_pixels(&self) -> usize {
+        self.harness
+            .state()
+            .selected_pixels()
+            .expect("a picture is being cut out")
     }
 
     pub fn has(&self, label: &str) -> bool {

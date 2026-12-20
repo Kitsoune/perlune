@@ -16,7 +16,7 @@ use crate::theme;
 const TILE: usize = 64;
 const TILE_PADDING: f32 = 4.0;
 const SHEENS: [Sheen; 3] = [Sheen::Matte, Sheen::Glossy, Sheen::Metallic];
-const SMALLEST_DRAWN_BEAD: f32 = 4.5;
+const SMALLEST_DRAWN_BEAD: f32 = 5.2;
 const SMALLEST_MARKED_BEAD: f32 = 17.0;
 const OVERVIEW_PIXELS: usize = 4;
 

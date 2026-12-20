@@ -13,7 +13,7 @@ fn capture(workshop: &mut Workshop, name: &str) {
     image.save(folder().join(name)).unwrap();
 }
 
-fn photo(name: &str) -> PathBuf {
+fn sample(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/samples")
         .join(name)
@@ -23,74 +23,92 @@ fn photo(name: &str) -> PathBuf {
 #[ignore = "writes the pictures of the README"]
 fn gallery() {
     let mut workshop = Workshop::open("gallery");
-    workshop.harness.run_steps(120);
+    for name in ["sample-brooch", "sample-earrings", "sample-custom"] {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/{name}.perlune"));
+        let copy = workshop.folder.join(match name {
+            "sample-brooch" => "Broche chat roux.perlune",
+            "sample-earrings" => "Boucles casse-noisette.perlune",
+            _ => "Hibou.perlune",
+        });
+        std::fs::copy(source, &copy).unwrap();
+        workshop.open_file(&copy);
+        workshop.click("Accueil");
+    }
+    workshop.harness.run_steps(60);
     capture(&mut workshop, "home.png");
 
-    workshop.open_file(&photo("poppy.jpg"));
-    workshop.wait_until_idle();
-    capture(&mut workshop, "picture.png");
+    workshop.click("Boucles d'oreilles");
+    capture(&mut workshop, "format.png");
     workshop.click("Continuer");
+    capture(&mut workshop, "drop.png");
+    workshop.open_file(&sample("poppy.jpg"));
     workshop.wait_until_idle();
-    capture(&mut workshop, "work.png");
-    workshop.click("Continuer");
-    workshop.click_when_enabled("Simplifié");
+    capture(&mut workshop, "cutout.png");
+    workshop.click("Pinceau");
+    workshop.click("Enlever");
+    workshop.drag(pos2(700.0, 300.0), pos2(900.0, 360.0));
+    workshop.click("Polygone");
+    capture(&mut workshop, "cutout-brush.png");
+
+    workshop.open_file(&sample("nutcracker.png"));
     workshop.wait_until_idle();
-    capture(&mut workshop, "result.png");
+    workshop.click_when_enabled("Continuer");
+    workshop.wait_until_idle();
+    capture(&mut workshop, "motif.png");
+    workshop.click("Comparer");
+    workshop.click("Manuel");
+    workshop.wait_until_idle();
+    capture(&mut workshop, "motif-manual.png");
+    workshop.click("Reconnaissance");
+    workshop.wait_until_idle();
     workshop.click_when_enabled("Créer le patron");
     workshop.harness.run_steps(120);
     capture(&mut workshop, "editor.png");
-    workshop.harness.hover_at(pos2(600.0, 400.0));
-    workshop.harness.run_steps(2);
-    for _ in 0..4 {
-        workshop.click("Agrandir");
-    }
-    capture(&mut workshop, "editor-close.png");
-    workshop.click("Voir tout");
-    workshop.click("Sélection");
-    workshop.drag(pos2(420.0, 380.0), pos2(560.0, 470.0));
-    capture(&mut workshop, "selection.png");
     workshop.click("Exporter");
     capture(&mut workshop, "export.png");
-    workshop.click("Annuler");
-    workshop.click("Accueil");
-    capture(&mut workshop, "unsaved.png");
-    workshop.click("Ne pas enregistrer");
-    workshop.click("Mes perles");
-    workshop.click("DB0012");
-    workshop.click("J'en ai");
-    capture(&mut workshop, "beads.png");
 }
 
 #[test]
 #[ignore = "writes the pictures of the README"]
-fn loom_gallery() {
-    let mut workshop = Workshop::open("loom-gallery");
+fn small_window_gallery() {
+    let mut workshop = Workshop::open("small-gallery");
     workshop.harness.set_size(vec2(1040.0, 680.0));
-    let picture = workshop.picture();
-    workshop.open_file(&picture);
-    workshop.click("Enlever le fond");
-    workshop.wait_until_idle();
-    capture(&mut workshop, "background.png");
-    workshop.click("Continuer");
-    workshop.click("Métier à tisser");
-    workshop.wait_until_idle();
-    capture(&mut workshop, "loom-work.png");
-    workshop.click("Continuer");
-    workshop.click("Comparer");
-    workshop.click("Personnalisé");
-    workshop.wait_until_idle();
-    capture(&mut workshop, "compare.png");
-    workshop.click_when_enabled("Créer le patron");
-    workshop.harness.run_steps(120);
-    workshop.click("Gomme");
-    workshop.drag(pos2(300.0, 300.0), pos2(420.0, 320.0));
-    capture(&mut workshop, "loom-empty.png");
-    workshop.click("Affichage");
-    capture(&mut workshop, "display.png");
+    workshop.settle();
+    capture(&mut workshop, "small-home.png");
+    workshop.click("Réglages");
+    capture(&mut workshop, "small-settings.png");
     workshop.harness.key_press(egui::Key::Escape);
     workshop.settle();
-    workshop.click("Ajouter une couleur");
-    capture(&mut workshop, "picker.png");
+    workshop.click("Bracelet");
+    capture(&mut workshop, "small-format.png");
+    workshop.click("Continuer");
+    workshop.open_file(&sample("owl.png"));
+    workshop.wait_until_idle();
+    capture(&mut workshop, "small-cutout.png");
+    workshop.click_when_enabled("Continuer");
+    workshop.wait_until_idle();
+    capture(&mut workshop, "small-motif.png");
+}
+
+#[test]
+#[ignore = "needs the private reference photos"]
+fn private_gallery() {
+    let private = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../prive");
+    let mut workshop = Workshop::open("private-gallery");
+    for (file, name) in [
+        ("penguin-crop.png", "pingouin"),
+        ("boucles-casse-noisette.png", "boucles"),
+    ] {
+        workshop.read_beadwork(&private.join(file));
+        workshop.wait_until_idle();
+        capture(&mut workshop, &format!("lecture-{name}-1.png"));
+        workshop.click_when_enabled("Continuer");
+        for _ in 0..3 {
+            workshop.settle();
+            workshop.wait_until_idle();
+        }
+        capture(&mut workshop, &format!("lecture-{name}-2.png"));
+    }
 }
 
 struct Film {
@@ -111,27 +129,25 @@ impl Film {
 #[test]
 #[ignore = "writes the pictures of the README"]
 fn demonstration() {
-    std::fs::create_dir_all(folder().join("film")).unwrap();
+    let film_folder = folder().join("film");
+    let _ = std::fs::remove_dir_all(&film_folder);
+    std::fs::create_dir_all(film_folder).unwrap();
     let mut film = Film { frame: 0 };
     let mut workshop = Workshop::open("film");
-    film.hold(&mut workshop, 26);
-    workshop.open_file(&photo("poppy.jpg"));
+    film.hold(&mut workshop, 16);
+    workshop.click("Boucles d'oreilles");
+    film.hold(&mut workshop, 12);
+    workshop.click("Continuer");
+    workshop.open_file(&sample("nutcracker.png"));
     workshop.wait_until_idle();
     film.hold(&mut workshop, 14);
-    workshop.click("Continuer");
+    workshop.click_when_enabled("Continuer");
     workshop.wait_until_idle();
-    film.hold(&mut workshop, 16);
-    workshop.click("Continuer");
-    workshop.wait_until_idle();
-    for style in ["Fidèle", "Simplifié", "Contours"] {
+    for style in ["Reconnaissance", "Silhouette", "Couleurs", "Reconnaissance"] {
         workshop.click(style);
+        workshop.wait_until_idle();
         film.hold(&mut workshop, 10);
     }
     workshop.click_when_enabled("Créer le patron");
-    film.hold(&mut workshop, 30);
-    for _ in 0..3 {
-        workshop.click("Agrandir");
-        film.hold(&mut workshop, 4);
-    }
-    film.hold(&mut workshop, 14);
+    film.hold(&mut workshop, 34);
 }

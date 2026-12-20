@@ -2,22 +2,25 @@ use std::path::{Path, PathBuf};
 
 use egui::Context;
 use perlune_core::convert::Style;
+use perlune_core::format::{Creation, Size};
 use perlune_core::language::Language;
 use perlune_core::library::Library;
 use perlune_core::project::{FileError, write_atomically};
 use perlune_core::weave::Technique;
+use perlune_presence::{Presence, Work};
 use serde::{Deserialize, Serialize};
 
 use crate::bead_art::BeadArt;
 use crate::texts::Text;
 
-const RECENT_LIMIT: usize = 4;
+const RECENT_LIMIT: usize = 6;
 const TOAST_SECONDS: f64 = 5.0;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub language: Language,
+    shows_activity: bool,
     recent: Vec<PathBuf>,
 }
 
@@ -32,6 +35,7 @@ pub struct Shared {
     pub art: BeadArt,
     pub toast: Option<Toast>,
     settings: Settings,
+    presence: Presence,
     folder: PathBuf,
     library_revision: u64,
 }
@@ -43,9 +47,11 @@ impl Shared {
             art: BeadArt::new(ctx),
             toast: None,
             settings: read_settings(&folder.join("settings.json")),
+            presence: Presence::start(),
             library_revision: 0,
             folder,
         };
+        shared.presence.set_enabled(shared.settings.shows_activity);
         match Library::load(&shared.library_path()) {
             Ok(library) => shared.library = library,
             Err(_) => {
@@ -71,6 +77,48 @@ impl Shared {
         self.settings.language = language;
         self.library_revision += 1;
         self.save_settings(ctx);
+    }
+
+    pub fn shows_activity(&self) -> bool {
+        self.settings.shows_activity
+    }
+
+    pub fn show_activity(&mut self, ctx: &Context, is_shown: bool) {
+        self.settings.shows_activity = is_shown;
+        self.presence.set_enabled(is_shown);
+        self.save_settings(ctx);
+    }
+
+    pub fn announce(&self, work: Work) {
+        self.presence.set_work(work);
+    }
+
+    pub fn creation_name(&self, creation: Creation) -> &'static str {
+        self.text(match creation {
+            Creation::Earrings => Text::Earrings,
+            Creation::Bracelet => Text::Bracelet,
+            Creation::Brooch => Text::Brooch,
+            Creation::Custom => Text::Custom,
+        })
+    }
+
+    pub fn creation_hint(&self, creation: Creation) -> &'static str {
+        self.text(match creation {
+            Creation::Earrings => Text::EarringsHint,
+            Creation::Bracelet => Text::BraceletHint,
+            Creation::Brooch => Text::BroochHint,
+            Creation::Custom => Text::CustomHint,
+        })
+    }
+
+    pub fn size_name(&self, creation: Creation, size: Size) -> &'static str {
+        self.text(match (creation, size) {
+            (Creation::Bracelet, Size::Small) => Text::SizeNarrow,
+            (Creation::Bracelet, Size::Large) => Text::SizeWide,
+            (_, Size::Small) => Text::SizeSmall,
+            (_, Size::Classic) => Text::SizeClassic,
+            (_, Size::Large) => Text::SizeLarge,
+        })
     }
 
     pub fn text(&self, text: Text) -> &'static str {
@@ -149,9 +197,10 @@ impl Shared {
     pub fn report(&mut self, ctx: &Context, error: &FileError) {
         let message = match error {
             FileError::Io(_) => Text::ErrorFile,
-            FileError::Damaged(_) | FileError::DamagedEncoding | FileError::DamagedImage(_) => {
-                Text::ErrorDamaged
-            }
+            FileError::Damaged(_)
+            | FileError::DamagedEncoding
+            | FileError::DamagedImage(_)
+            | FileError::DamagedMask(_) => Text::ErrorDamaged,
             FileError::NotAProject => Text::ErrorNotAProject,
             FileError::TooRecent(_) => Text::ErrorTooRecent,
         };
@@ -167,9 +216,10 @@ impl Shared {
 
     pub fn style_name(&self, style: Style) -> &'static str {
         self.text(match style {
-            Style::Faithful => Text::StyleFaithful,
-            Style::Simplified => Text::StyleSimplified,
-            Style::Outlines => Text::StyleOutlines,
+            Style::Recognition => Text::StyleRecognition,
+            Style::Silhouette => Text::StyleSilhouette,
+            Style::Colors => Text::StyleColors,
+            Style::Detailed => Text::StyleDetailed,
             Style::Custom => Text::StyleCustom,
         })
     }

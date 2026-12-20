@@ -2,47 +2,54 @@ use std::path::Path;
 use std::sync::Arc;
 
 use egui::{
-    Align, Color32, ColorImage, Context, CursorIcon, Id, Layout, Mesh, Pos2, Rect, RichText,
-    ScrollArea, Sense, Shape, Slider, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2,
-    pos2, vec2,
+    Align, Align2, ColorImage, Context, FontId, Layout, Rect, RichText, ScrollArea, Sense, Slider,
+    Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 use perlune_core::bead::{Bead, find_in_catalog};
 use perlune_core::convert::{Conversion, ConversionError, Recipe, Style, Tuning};
-use perlune_core::photo::{Adjustments, Crop, Photo};
-use perlune_core::project::{Project, Source, SourceSettings};
-use perlune_core::weave::{Cell, Grid, Technique, rows_for_columns};
+use perlune_core::format::{
+    Creation, Format, LONGEST_BAND_MM, Limits, SHORTEST_BAND_MM, Size, band_rows, fit, soften,
+};
+use perlune_core::mask::Mask;
+use perlune_core::photo::{Adjustments, Photo};
+use perlune_core::project::{Band, Project, Source, SourceSettings};
+use perlune_core::weave::{Grid, MIN_SIDE, Technique, pitch_mm, rows_for_columns};
 
 use crate::action::Action;
-use crate::bead_art::{Look, PatternPainter, Placement};
+use crate::bead_art::{Look, PatternPainter, Placement, paint_bead};
 use crate::beads::{BeadPicker, Picked, Scope, bar_frame, bead_button, scope_choice};
+use crate::cutout::{Cutout, legend};
 use crate::shared::Shared;
 use crate::texts::Text;
 use crate::theme;
 use crate::widgets::{
-    button, card, checkbox, choice_card, labeled_slider, primary_button, quiet_button, steps,
+    card, checkbox, choice_card, labeled_slider, primary_button, quiet_button, radio, segmented,
+    steps,
 };
-use crate::worker::{ConversionJob, Job, Outcome, Worker};
+use crate::worker::{BandPlan, Job, Outcome, Worker};
 
-const SMALLEST_CROP: f32 = 0.04;
-const DEFAULT_COLUMNS: usize = 50;
-const DEFAULT_COLORS: usize = 16;
-const DEFAULT_TOLERANCE: f32 = 14.0;
 const SIDE_PANEL: f32 = 400.0;
+const POINTS_PER_MM: f32 = 96.0 / 25.4;
+const FREE_LIMITS: (usize, usize) = (30, 40);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
+    Format,
     Picture,
-    Work,
-    Result,
+    Motif,
 }
 
-const STEPS: [Step; 3] = [Step::Picture, Step::Work, Step::Result];
+const STEPS: [Step; 3] = [Step::Format, Step::Picture, Step::Motif];
 
 #[derive(Clone, PartialEq)]
 struct Request {
+    mask_revision: u64,
     adjustments: Adjustments,
-    conversion: Option<(Grid, Scope, u64, Vec<Recipe>)>,
+    motifs: Vec<(Grid, Recipe)>,
+    band: Option<BandPlan>,
+    scope: Scope,
+    library_revision: u64,
 }
 
 struct Preview {
@@ -51,17 +58,22 @@ struct Preview {
     revision: u64,
 }
 
-pub struct CreateScreen {
+struct Picture {
     photo: Arc<Photo>,
-    photo_texture: TextureHandle,
-    developed: Option<TextureHandle>,
+    cutout: Cutout,
+    applied: Option<(u64, Arc<Mask>, f32)>,
+}
+
+pub struct CreateScreen {
+    picture: Option<Picture>,
     name: String,
     step: Step,
-    adjustments: Adjustments,
+    format: Format,
     technique: Technique,
-    columns: usize,
-    rows: usize,
-    keep_ratio: bool,
+    share: f32,
+    free_limits: (usize, usize),
+    band: Band,
+    adjustments: Adjustments,
     scope: Scope,
     max_colors: usize,
     background: Option<Bead>,
@@ -76,27 +88,23 @@ pub struct CreateScreen {
 }
 
 impl CreateScreen {
-    pub fn new(ctx: &Context, photo: Photo, name: String) -> Self {
-        let photo_texture = ctx.load_texture(
-            "source-photo",
-            color_image(photo.pixels()),
-            TextureOptions::LINEAR,
-        );
+    pub fn new(ctx: &Context, creation: Creation) -> Self {
+        let format = Format::new(creation, Size::Classic);
+        let technique = creation.usual_technique();
         Self {
-            photo: Arc::new(photo),
-            photo_texture,
-            developed: None,
-            name,
-            step: Step::Picture,
+            picture: None,
+            name: String::new(),
+            step: Step::Format,
+            technique,
+            share: 1.0,
+            free_limits: FREE_LIMITS,
+            band: Band::default(),
             adjustments: Adjustments::default(),
-            technique: Technique::BrickStitch,
-            columns: DEFAULT_COLUMNS,
-            rows: DEFAULT_COLUMNS,
-            keep_ratio: true,
             scope: Scope::All,
-            max_colors: DEFAULT_COLORS,
+            max_colors: format.limits(technique).colors,
+            format,
             background: None,
-            style: Style::Faithful,
+            style: Style::Recognition,
             tuning: Tuning::preset(Style::Custom),
             previews: Vec::new(),
             preview_count: 0,
@@ -108,22 +116,51 @@ impl CreateScreen {
     }
 
     pub fn rework(ctx: &Context, source: &Source, grid: &Grid, name: String) -> Self {
-        let mut screen = Self::new(ctx, source.photo.clone(), name);
         let settings = source.settings;
-        screen.step = Step::Result;
-        screen.adjustments = settings.adjustments;
+        let mut screen = Self::new(ctx, settings.format.creation);
+        screen.set_picture(ctx, source.photo.clone(), source.mask.clone(), name);
+        screen.step = Step::Motif;
+        screen.format = settings.format;
         screen.technique = grid.technique();
-        screen.columns = grid.columns();
-        screen.rows = grid.rows();
-        screen.keep_ratio = screen.rows_for_ratio() == grid.rows();
+        screen.free_limits = (grid.columns(), grid.rows());
+        screen.band = settings.band;
+        screen.adjustments = settings.adjustments;
         screen.max_colors = settings.max_colors;
         screen.style = settings.style;
         screen.tuning = settings.tuning;
         screen
     }
 
+    pub fn set_picture(&mut self, ctx: &Context, photo: Photo, mask: Option<Mask>, name: String) {
+        let photo = Arc::new(photo);
+        let cutout = Cutout::new(ctx, Arc::clone(&photo), mask);
+        self.picture = Some(Picture {
+            photo,
+            cutout,
+            applied: None,
+        });
+        self.name = name;
+        self.previews.clear();
+        self.submitted = None;
+    }
+
+    pub fn technique(&self) -> Technique {
+        self.technique
+    }
+
+    pub fn selected_pixels(&self) -> Option<usize> {
+        self.picture
+            .as_ref()
+            .map(|picture| picture.cutout.mask().kept_count())
+    }
+
     pub fn is_computing(&self) -> bool {
-        self.submitted.is_none() || self.worker.is_busy()
+        let is_searching = self
+            .picture
+            .as_ref()
+            .is_some_and(|picture| picture.cutout.is_searching());
+        let is_waiting = self.step == Step::Motif && self.submitted.is_none();
+        is_searching || is_waiting || self.worker.is_busy()
     }
 
     pub fn name_from(path: &Path) -> String {
@@ -133,28 +170,11 @@ impl CreateScreen {
     }
 
     pub fn show(&mut self, ui: &mut Ui, shared: &mut Shared) -> Option<Action> {
-        self.collect(ui.ctx());
-        let mut action = None;
-        egui::Panel::top("create-top")
-            .frame(bar_frame())
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let back = format!("{}  {}", icon::ARROW_LEFT, shared.text(Text::Back));
-                    if quiet_button(ui, &back).clicked() {
-                        match self.step {
-                            Step::Picture => action = Some(Action::Back),
-                            Step::Work => self.step = Step::Picture,
-                            Step::Result => self.step = Step::Work,
-                        }
-                    }
-                    ui.add_space(16.0);
-                    let names = [Text::StepPicture, Text::StepWork, Text::StepResult]
-                        .map(|name| shared.text(name));
-                    if let Some(step) = steps(ui, &names, self.step as usize) {
-                        self.step = STEPS[step];
-                    }
-                });
-            });
+        self.collect();
+        if let Some(picture) = &mut self.picture {
+            picture.cutout.poll();
+        }
+        let mut action = self.top_bar(ui, shared);
         egui::Panel::left("create-controls")
             .resizable(false)
             .exact_size(SIDE_PANEL)
@@ -165,21 +185,50 @@ impl CreateScreen {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::MAT).inner_margin(24))
             .show(ui, |ui| match self.step {
-                Step::Picture => self.crop_editor(ui),
-                Step::Work => self.preview(ui, shared, Style::Faithful),
-                Step::Result => self.preview(ui, shared, self.style),
-            });
-        if let Some(picker) = &mut self.picker {
-            match picker.show(ui, shared, shared.text(Text::LoomBackground)) {
-                Picked::Waiting => {}
-                Picked::Cancelled => self.picker = None,
-                Picked::Chosen(bead) => {
-                    self.background = Some(bead);
-                    self.picker = None;
+                Step::Format => self.format_preview(ui, shared),
+                Step::Picture => {
+                    action = action.take().or(self.picture_canvas(ui, shared));
                 }
-            }
+                Step::Motif => self.motif_preview(ui, shared),
+            });
+        self.pick_background(ui, shared);
+        if self.step == Step::Motif {
+            self.submit_if_changed(shared);
         }
-        self.submit_if_changed(shared);
+        action
+    }
+
+    fn top_bar(&mut self, ui: &mut Ui, shared: &Shared) -> Option<Action> {
+        let mut action = None;
+        egui::Panel::top("create-top")
+            .frame(bar_frame())
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let back = format!("{}  {}", icon::ARROW_LEFT, shared.text(Text::Back));
+                    if quiet_button(ui, &back).clicked() {
+                        match self.step {
+                            Step::Format => action = Some(Action::Back),
+                            Step::Picture => self.step = Step::Format,
+                            Step::Motif => self.step = Step::Picture,
+                        }
+                    }
+                    ui.add_space(16.0);
+                    let names = [Text::StepFormat, Text::StepPicture, Text::StepMotif]
+                        .map(|name| shared.text(name));
+                    if let Some(step) = steps(ui, &names, self.step as usize) {
+                        self.step = STEPS[step];
+                    }
+                    if self.picture.is_some() && self.step == Step::Picture {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let other =
+                                format!("{}  {}", icon::IMAGE, shared.text(Text::OtherImage));
+                            if quiet_button(ui, &other).clicked() {
+                                action = Some(Action::ChooseImage);
+                            }
+                        });
+                    }
+                });
+            });
         action
     }
 
@@ -193,71 +242,126 @@ impl CreateScreen {
             }))
             .show(ui, |ui| {
                 ui.with_layout(Layout::top_down_justified(Align::Center), |ui| {
-                    if self.step == Step::Result {
-                        let ready = !self.worker.is_busy() && self.chosen().is_some();
-                        let create = shared.text(Text::CreatePattern);
-                        if primary_button(ui, create, ready).clicked() {
-                            action = self.finish();
-                        }
-                    } else if primary_button(ui, shared.text(Text::Continue), true).clicked() {
-                        self.step = STEPS[self.step as usize + 1];
-                    }
+                    action = self.next_button(ui, shared);
                 });
             });
-        ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| match self.step {
-                Step::Picture => self.picture_controls(ui, shared),
-                Step::Work => self.work_controls(ui, shared),
-                Step::Result => self.result_controls(ui, shared),
-            });
+        match self.step {
+            Step::Format => self.format_controls(ui, shared),
+            Step::Picture => match &mut self.picture {
+                Some(picture) => picture.cutout.controls(ui, shared),
+                None => {
+                    ui.label(theme::heading(shared.text(Text::PictureTitle)));
+                    ui.label(theme::soft(shared.text(Text::PictureIntro)));
+                }
+            },
+            Step::Motif => self.motif_controls(ui, shared),
+        }
         action
     }
 
-    fn picture_controls(&mut self, ui: &mut Ui, shared: &Shared) {
-        ui.label(theme::heading(shared.text(Text::CropTitle)));
-        ui.label(theme::soft(shared.text(Text::CropHint)));
-        if self.adjustments.crop != Crop::FULL && button(ui, shared.text(Text::ResetCrop)).clicked()
-        {
-            self.adjustments.crop = Crop::FULL;
+    fn next_button(&mut self, ui: &mut Ui, shared: &Shared) -> Option<Action> {
+        match self.step {
+            Step::Format => {
+                if primary_button(ui, shared.text(Text::Continue), true).clicked() {
+                    self.step = Step::Picture;
+                }
+            }
+            Step::Picture => {
+                let Some(picture) = &self.picture else {
+                    let choose = format!("{}  {}", icon::IMAGE, shared.text(Text::ChooseImage));
+                    return primary_button(ui, &choose, true)
+                        .clicked()
+                        .then_some(Action::ChooseImage);
+                };
+                let is_ready =
+                    !picture.cutout.is_searching() && picture.cutout.mask().kept_count() > 0;
+                if primary_button(ui, shared.text(Text::Continue), is_ready).clicked() {
+                    self.step = Step::Motif;
+                }
+            }
+            Step::Motif => {
+                let is_ready = !self.worker.is_busy() && self.chosen().is_some();
+                if primary_button(ui, shared.text(Text::CreatePattern), is_ready).clicked() {
+                    return self.finish();
+                }
+            }
         }
-        card(ui, |ui| {
-            for (label, value) in [
-                (Text::Brightness, &mut self.adjustments.brightness),
-                (Text::Contrast, &mut self.adjustments.contrast),
-            ] {
-                let shown = format!("{:+.0}", *value * 100.0);
-                let slider = Slider::new(value, -0.6..=0.6).trailing_fill(false);
-                labeled_slider(ui, shared.text(label), &shown, slider);
+        None
+    }
+
+    fn limits(&self) -> Limits {
+        let limits = self.format.limits(self.technique);
+        if self.format.creation == Creation::Custom {
+            Limits {
+                columns: self.free_limits.0,
+                rows: self.free_limits.1,
+                ..limits
             }
-        });
-        card(ui, |ui| {
-            let mut enabled = self.adjustments.background_tolerance.is_some();
-            if checkbox(ui, &mut enabled, shared.text(Text::RemoveBackground)).changed() {
-                self.adjustments.background_tolerance = enabled.then_some(DEFAULT_TOLERANCE);
+        } else {
+            limits
+        }
+    }
+
+    fn format_controls(&mut self, ui: &mut Ui, shared: &Shared) {
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.label(theme::heading(shared.text(Text::CreationTitle)));
+            let mut creation = self.format.creation;
+            for row in Creation::ALL.chunks(2) {
+                let names = row
+                    .iter()
+                    .map(|&option| (option, shared.creation_name(option)))
+                    .collect::<Vec<_>>();
+                segmented(ui, &mut creation, &names);
             }
-            ui.label(theme::soft(shared.text(Text::BackgroundHint)));
-            if let Some(tolerance) = &mut self.adjustments.background_tolerance {
-                let shown = format!("{tolerance:.0}");
-                labeled_slider(
-                    ui,
-                    shared.text(Text::BackgroundStrength),
-                    &shown,
-                    Slider::new(tolerance, 2.0..=50.0),
-                );
+            if creation != self.format.creation {
+                self.choose_creation(creation);
+            }
+            if self.format.creation.sizes().len() > 1 {
+                ui.add_space(6.0);
+                ui.label(theme::heading(shared.text(Text::SizeTitle)));
+                let names: Vec<_> = self
+                    .format
+                    .creation
+                    .sizes()
+                    .iter()
+                    .map(|&size| (size, shared.size_name(self.format.creation, size)))
+                    .collect();
+                let before = self.format.size;
+                segmented(ui, &mut self.format.size, &names);
+                if before != self.format.size {
+                    self.max_colors = self.format.limits(self.technique).colors;
+                }
+            }
+            ui.add_space(6.0);
+            ui.label(theme::heading(shared.text(Text::TechniqueTitle)));
+            self.technique_cards(ui, shared);
+            if self.format.creation == Creation::Custom {
+                card(ui, |ui| self.free_size_controls(ui, shared));
+            }
+            if self.format.is_band() {
+                card(ui, |ui| self.band_controls(ui, shared));
             }
         });
     }
 
-    fn work_controls(&mut self, ui: &mut Ui, shared: &Shared) {
-        ui.label(theme::heading(shared.text(Text::TechniqueTitle)));
+    fn choose_creation(&mut self, creation: Creation) {
+        self.format = Format::new(creation, Size::Classic);
+        self.technique = creation.usual_technique();
+        self.max_colors = self.format.limits(self.technique).colors;
+        self.share = 1.0;
+        if creation != Creation::Custom && self.style == Style::Detailed {
+            self.style = Style::Recognition;
+        }
+    }
+
+    fn technique_cards(&mut self, ui: &mut Ui, shared: &Shared) {
         for (technique, hint) in [
             (Technique::BrickStitch, Text::BrickStitchHint),
             (Technique::Loom, Text::LoomHint),
         ] {
             let name = shared.technique_name(technique);
             let selected = self.technique == technique;
-            let clicked = choice_card(ui, name, selected, 84.0, |ui| {
+            let response = choice_card(ui, name, selected, 84.0, |ui| {
                 technique_sample(ui, shared, technique);
                 ui.vertical(|ui| {
                     ui.add_space(4.0);
@@ -265,88 +369,160 @@ impl CreateScreen {
                     ui.label(theme::strong(name));
                     ui.label(theme::soft(shared.text(hint)));
                 });
-            })
-            .clicked();
-            if clicked && !selected {
-                self.change_technique(technique);
-            }
-        }
-        card(ui, |ui| self.size_controls(ui, shared));
-        card(ui, |ui| {
-            ui.label(theme::strong(shared.text(Text::BeadsToUse)));
-            scope_choice(ui, shared, &mut self.scope, "conversion-scope");
-            if self.scope == Scope::Stock && shared.library.owned().is_empty() {
-                ui.label(RichText::new(shared.text(Text::StockEmpty)).color(theme::GARNET));
-            }
-            let shown = self.max_colors.to_string();
-            labeled_slider(
-                ui,
-                shared.text(Text::MaxColors),
-                &shown,
-                Slider::new(&mut self.max_colors, 2..=40),
-            );
-        });
-        if self.technique == Technique::Loom && self.has_transparency() {
-            card(ui, |ui| {
-                ui.label(theme::strong(shared.text(Text::LoomBackground)));
-                if bead_button(ui, shared, self.background.as_ref()).clicked() {
-                    self.picker = Some(BeadPicker::default());
-                }
             });
-        }
-    }
-
-    fn size_controls(&mut self, ui: &mut Ui, shared: &Shared) {
-        let (width_mm, height_mm) = self.grid().size_mm();
-        let describe = |count: usize, millimeters: f32| {
-            format!("{count}  ({} cm)", shared.centimeters(millimeters))
-        };
-        let width = labeled_slider(
-            ui,
-            shared.text(Text::Width),
-            &describe(self.columns, width_mm),
-            Slider::new(&mut self.columns, 8..=400).logarithmic(true),
-        );
-        let ratio = checkbox(ui, &mut self.keep_ratio, shared.text(Text::KeepRatio));
-        if self.keep_ratio {
-            if width.changed() || ratio.changed() {
-                self.rows = self.rows_for_ratio();
+            if response.clicked() {
+                self.technique = technique;
             }
-            ui.label(theme::soft(format!(
-                "{} {}",
-                shared.text(Text::Height),
-                describe(self.rows, height_mm)
-            )));
-        } else {
-            labeled_slider(
-                ui,
-                shared.text(Text::Height),
-                &describe(self.rows, height_mm),
-                Slider::new(&mut self.rows, 8..=400).logarithmic(true),
-            );
         }
     }
 
-    fn result_controls(&mut self, ui: &mut Ui, shared: &Shared) {
-        ui.label(theme::heading(shared.text(Text::ResultTitle)));
-        for style in Style::PRESETS {
-            self.style_card(ui, shared, style);
+    fn free_size_controls(&mut self, ui: &mut Ui, shared: &Shared) {
+        let (column_pitch, row_pitch) = pitch_mm(self.technique);
+        let (columns, rows) = &mut self.free_limits;
+        for (label, value, pitch) in [
+            (Text::LargestWidth, columns, column_pitch),
+            (Text::LargestHeight, rows, row_pitch),
+        ] {
+            let size = shared.centimeters(*value as f32 * pitch);
+            let shown = format!("{value}  ({size} cm)");
+            let slider = Slider::new(value, 6..=200).logarithmic(true);
+            labeled_slider(ui, shared.text(label), &shown, slider);
         }
-        self.style_card(ui, shared, Style::Custom);
-        if self.style == Style::Custom {
-            card(ui, |ui| self.tuning_controls(ui, shared));
+    }
+
+    fn band_controls(&mut self, ui: &mut Ui, shared: &Shared) {
+        let shown = format!("{} cm", shared.centimeters(self.band.length_mm));
+        let range = SHORTEST_BAND_MM..=LONGEST_BAND_MM;
+        let slider = Slider::new(&mut self.band.length_mm, range).step_by(5.0);
+        labeled_slider(ui, shared.text(Text::BandLength), &shown, slider);
+        ui.label(theme::soft(shared.text(Text::BandLengthHint)));
+        let mut is_repeated = self.band.repeat_gap.is_some();
+        radio(ui, &mut is_repeated, true, shared.text(Text::BandRepeated));
+        radio(ui, &mut is_repeated, false, shared.text(Text::BandCentered));
+        if !is_repeated {
+            self.band.repeat_gap = None;
+            return;
         }
-        checkbox(ui, &mut self.compare, shared.text(Text::ComparePhoto));
+        let gap = self.band.repeat_gap.get_or_insert(3);
+        let shown = gap.to_string();
+        let slider = Slider::new(gap, 0..=20);
+        labeled_slider(ui, shared.text(Text::BandGap), &shown, slider);
+    }
+
+    fn format_preview(&self, ui: &mut Ui, shared: &Shared) {
+        let limits = self.limits();
+        let rows = if self.format.is_band() {
+            band_rows(self.technique, self.band.length_mm)
+        } else {
+            limits.rows
+        };
+        let (Ok(grid), Some(blank)) = (
+            Grid::new(self.technique, limits.columns, rows),
+            find_in_catalog("DB0200"),
+        ) else {
+            return;
+        };
+        let area = ui.max_rect();
+        let placement = Placement::fit(area.shrink2(vec2(60.0, 50.0)), &grid);
+        if placement.pixels_per_mm >= 2.4 {
+            for cell in grid.cells() {
+                let rect = placement.rect(grid.bead_rect_mm(cell));
+                paint_bead(ui.painter(), &shared.art, rect, blank, self.technique);
+            }
+        } else {
+            let bounds = placement.bounds(&grid);
+            ui.painter().rect_filled(bounds, 4.0, theme::SURFACE);
+        }
+        let most = if self.format.is_band() {
+            Text::FinishedBand
+        } else {
+            Text::UpTo
+        };
+        let facts = format!(
+            "{} {} × {rows} {}   {}",
+            shared.text(most),
+            limits.columns,
+            shared.text(Text::Beads),
+            shared.size(grid.size_mm())
+        );
+        caption(ui, area, &facts);
+        actual_size_frame(ui, shared, area, grid.size_mm());
+    }
+
+    fn picture_canvas(&mut self, ui: &mut Ui, shared: &Shared) -> Option<Action> {
+        let area = ui.max_rect();
+        let Some(picture) = &mut self.picture else {
+            return drop_zone(ui, shared, area);
+        };
+        picture.cutout.canvas(ui, shared);
+        legend(ui, shared, area);
+        None
+    }
+
+    fn motif_controls(&mut self, ui: &mut Ui, shared: &Shared) {
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.label(theme::heading(shared.text(Text::ResultTitle)));
+            for style in Style::PRESETS {
+                self.style_card(ui, shared, style);
+            }
+            if self.format.creation == Creation::Custom {
+                self.style_card(ui, shared, Style::Detailed);
+            }
+            self.style_card(ui, shared, Style::Custom);
+            if self.style == Style::Custom {
+                card(ui, |ui| self.tuning_controls(ui, shared));
+            }
+            card(ui, |ui| {
+                if !self.format.is_band() {
+                    let shown = format!("{:.0} %", self.share * 100.0);
+                    let slider = Slider::new(&mut self.share, 0.35..=1.0);
+                    labeled_slider(ui, shared.text(Text::MotifSize), &shown, slider);
+                }
+                let shown = self.max_colors.to_string();
+                let slider = Slider::new(&mut self.max_colors, 2..=24);
+                labeled_slider(ui, shared.text(Text::MaxColors), &shown, slider);
+            });
+            card(ui, |ui| self.bead_source_controls(ui, shared));
+            card(ui, |ui| self.light_controls(ui, shared));
+            checkbox(ui, &mut self.compare, shared.text(Text::ComparePhoto));
+        });
+    }
+
+    fn bead_source_controls(&mut self, ui: &mut Ui, shared: &Shared) {
+        ui.label(theme::strong(shared.text(Text::BeadsToUse)));
+        scope_choice(ui, shared, &mut self.scope, "conversion-scope");
+        if self.scope == Scope::Stock && shared.library.owned().is_empty() {
+            ui.label(RichText::new(shared.text(Text::StockEmpty)).color(theme::GARNET));
+        }
+        if self.fills_background() {
+            ui.label(theme::strong(shared.text(Text::LoomBackground)));
+            if bead_button(ui, shared, self.background.as_ref()).clicked() {
+                self.picker = Some(BeadPicker::default());
+            }
+        }
+    }
+
+    fn light_controls(&mut self, ui: &mut Ui, shared: &Shared) {
+        for (label, value) in [
+            (Text::Brightness, &mut self.adjustments.brightness),
+            (Text::Contrast, &mut self.adjustments.contrast),
+        ] {
+            let shown = format!("{:+.0}", *value * 100.0);
+            let slider = Slider::new(value, -0.6..=0.6).trailing_fill(false);
+            labeled_slider(ui, shared.text(label), &shown, slider);
+        }
+    }
+
+    fn fills_background(&self) -> bool {
+        self.technique == Technique::Loom || self.format.is_band()
     }
 
     fn style_card(&mut self, ui: &mut Ui, shared: &Shared, style: Style) {
         let name = shared.style_name(style);
         let preview = find(&self.previews, style);
-        let response = choice_card(ui, name, self.style == style, 88.0, |ui| {
-            let (thumbnail, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
-            if let Some(preview) = preview
-                && let Ok(conversion) = &preview.result
-            {
+        let response = choice_card(ui, name, self.style == style, 92.0, |ui| {
+            let (thumbnail, _) = ui.allocate_exact_size(Vec2::splat(68.0), Sense::hover());
+            if let Some((preview, conversion)) = preview.and_then(Preview::success) {
                 let pattern = &conversion.pattern;
                 preview.painter.paint(
                     ui.painter(),
@@ -357,29 +533,28 @@ impl CreateScreen {
                     Look::default(),
                 );
             } else {
-                let sliders = egui::FontId::proportional(30.0);
                 ui.painter().text(
                     thumbnail.center(),
-                    egui::Align2::CENTER_CENTER,
+                    Align2::CENTER_CENTER,
                     icon::SLIDERS_HORIZONTAL,
-                    sliders,
+                    FontId::proportional(30.0),
                     theme::INK_SOFT,
                 );
             }
             ui.vertical(|ui| {
-                ui.add_space(6.0);
-                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.add_space(2.0);
+                ui.spacing_mut().item_spacing.y = 1.0;
                 ui.label(theme::strong(name));
-                let summary = match preview.map(|preview| &preview.result) {
-                    Some(Ok(conversion)) => format!(
+                ui.label(theme::soft(shared.text(style_hint(style))).size(15.0));
+                if let Some((_, conversion)) = preview.and_then(Preview::success) {
+                    let pattern = &conversion.pattern;
+                    let facts = format!(
                         "{}, {}",
-                        shared.colors(conversion.pattern.usage().len()),
-                        shared.text(closeness(conversion.color_gap))
-                    ),
-                    _ if style == Style::Custom => shared.text(Text::StyleCustomHint).to_owned(),
-                    _ => String::new(),
-                };
-                ui.label(theme::soft(summary));
+                        shared.beads(pattern.bead_count()),
+                        shared.colors(pattern.usage().len())
+                    );
+                    ui.label(RichText::new(facts).size(15.0));
+                }
             });
         });
         if response.clicked() {
@@ -388,64 +563,40 @@ impl CreateScreen {
     }
 
     fn tuning_controls(&mut self, ui: &mut Ui, shared: &Shared) {
-        let percent = |value: f32, most: f32| format!("{:.0}", value / most * 100.0);
         let tuning = &mut self.tuning;
-        let shown = percent(tuning.smoothing, 8.0);
-        let slider = Slider::new(&mut tuning.smoothing, 0.0..=8.0);
-        labeled_slider(ui, shared.text(Text::Smoothing), &shown, slider);
-        let shown = percent(tuning.outlines, 1.0);
-        let slider = Slider::new(&mut tuning.outlines, 0.0..=1.0);
-        labeled_slider(ui, shared.text(Text::OutlineStrength), &shown, slider);
-        let shown = percent(tuning.dithering, 1.0);
-        let slider = Slider::new(&mut tuning.dithering, 0.0..=1.0);
-        labeled_slider(ui, shared.text(Text::Dithering), &shown, slider)
-            .on_hover_text(shared.text(Text::DitheringHint));
+        for (label, value) in [
+            (Text::TuningDetail, &mut tuning.detail),
+            (Text::TuningFlatness, &mut tuning.flatness),
+            (Text::TuningProportions, &mut tuning.proportions),
+            (Text::TuningVividness, &mut tuning.vividness),
+            (Text::Dithering, &mut tuning.dithering),
+        ] {
+            let shown = format!("{:.0}", *value * 100.0);
+            labeled_slider(
+                ui,
+                shared.text(label),
+                &shown,
+                Slider::new(value, 0.0..=1.0),
+            );
+        }
         if tuning.dithering > 0.0 {
             ui.label(theme::soft(shared.text(Text::DitheringHint)));
         }
+        checkbox(ui, &mut tuning.symmetry, shared.text(Text::TuningSymmetry));
     }
 
-    fn change_technique(&mut self, technique: Technique) {
-        let (old_width, _) = self.grid().size_mm();
-        self.technique = technique;
-        let (pitch, _) = perlune_core::weave::pitch_mm(technique);
-        self.columns = ((old_width / pitch).round() as usize).clamp(8, 400);
-        self.rows = self.rows_for_ratio();
-    }
-
-    fn rows_for_ratio(&self) -> usize {
-        let (width, height) = self.photo.crop_size(self.adjustments.crop);
-        rows_for_columns(self.technique, self.columns, width as f32 / height as f32)
-    }
-
-    fn grid(&self) -> Grid {
-        Grid::new(self.technique, self.columns, self.rows)
-            .expect("sliders and ratio helpers keep both sides within bounds")
-    }
-
-    fn has_transparency(&self) -> bool {
-        self.adjustments.background_tolerance.is_some()
-            || self.photo.pixels().pixels().any(|pixel| pixel[3] < 128)
-    }
-
-    fn chosen(&self) -> Option<&Conversion> {
-        find(&self.previews, self.style)?.result.as_ref().ok()
-    }
-
-    fn finish(&mut self) -> Option<Action> {
-        let project = Project {
-            pattern: self.chosen()?.pattern.clone(),
-            source: Some(Source {
-                photo: (*self.photo).clone(),
-                settings: SourceSettings {
-                    adjustments: self.adjustments,
-                    style: self.style,
-                    tuning: self.tuning,
-                    max_colors: self.max_colors,
-                },
-            }),
+    fn pick_background(&mut self, ui: &Ui, shared: &Shared) {
+        let Some(picker) = &mut self.picker else {
+            return;
         };
-        Some(Action::StartEditing(Box::new(project), self.name.clone()))
+        match picker.show(ui, shared, shared.text(Text::LoomBackground)) {
+            Picked::Waiting => {}
+            Picked::Cancelled => self.picker = None,
+            Picked::Chosen(bead) => {
+                self.background = Some(bead);
+                self.picker = None;
+            }
+        }
     }
 
     fn recipe(&self, style: Style) -> Recipe {
@@ -456,210 +607,278 @@ impl CreateScreen {
                 Tuning::preset(style)
             },
             background: self.background.clone(),
+            fill_background: self.fills_background(),
             ..Recipe::preset(style, self.max_colors)
         }
     }
 
-    fn submit_if_changed(&mut self, shared: &Shared) {
-        let styles: Vec<Style> = match self.step {
-            Step::Picture => Vec::new(),
-            Step::Work => vec![Style::Faithful],
-            Step::Result if self.style == Style::Custom => {
-                [Style::Custom].into_iter().chain(Style::PRESETS).collect()
-            }
-            Step::Result => Style::PRESETS.to_vec(),
+    fn motif_grid(&self, recipe: &Recipe, subject: f32) -> Option<Grid> {
+        let proportions = recipe.tuning.proportions;
+        let (columns, rows) = if self.format.is_band() {
+            self.format.suggest(self.technique, subject, proportions)
+        } else {
+            let limits = self.limits();
+            let within = |value: usize| ((value as f32 * self.share) as usize).max(MIN_SIDE);
+            fit(
+                self.technique,
+                soften(subject, proportions),
+                within(limits.columns),
+                within(limits.rows),
+            )
         };
-        if self.keep_ratio {
-            self.rows = self.rows_for_ratio();
-        }
+        Grid::new(self.technique, columns, rows).ok()
+    }
+
+    fn submit_if_changed(&mut self, shared: &Shared) {
+        let detailed = (self.format.creation == Creation::Custom).then_some(Style::Detailed);
+        let others = Style::PRESETS.into_iter().chain(detailed);
+        let mut styles = vec![self.style];
+        styles.extend(others.filter(|&style| style != self.style));
         let recipes: Vec<Recipe> = styles.into_iter().map(|style| self.recipe(style)).collect();
+        let Some(picture) = &mut self.picture else {
+            return;
+        };
+        let (mask, subject) = picture.subject();
+        let photo = Arc::clone(&picture.photo);
+        let mask_revision = picture.cutout.revision();
+        let motifs: Vec<(Grid, Recipe)> = recipes
+            .into_iter()
+            .filter_map(|recipe| Some((self.motif_grid(&recipe, subject)?, recipe)))
+            .collect();
+        let band = self.format.is_band().then(|| BandPlan {
+            rows: band_rows(self.technique, self.band.length_mm),
+            arrangement: self.band.arrangement(),
+            background: self.background.clone(),
+        });
         let request = Request {
+            mask_revision,
             adjustments: self.adjustments,
-            conversion: (!recipes.is_empty()).then(|| {
-                (
-                    self.grid(),
-                    self.scope,
-                    shared.library_revision(),
-                    recipes.clone(),
-                )
-            }),
+            motifs: motifs.clone(),
+            band: band.clone(),
+            scope: self.scope,
+            library_revision: shared.library_revision(),
         };
         if self.submitted.as_ref() == Some(&request) {
             return;
         }
-        let conversion = (!recipes.is_empty()).then(|| ConversionJob {
-            grid: self.grid(),
-            beads: Arc::new(available_beads(shared, self.scope)),
-            recipes,
-        });
         self.worker.submit(Job {
-            photo: Arc::clone(&self.photo),
+            photo,
+            mask,
             adjustments: self.adjustments,
-            conversion,
+            beads: Arc::new(available_beads(shared, self.scope)),
+            motifs,
+            band,
         });
         self.submitted = Some(request);
     }
 
-    fn collect(&mut self, ctx: &Context) {
+    fn collect(&mut self) {
         for outcome in self.worker.poll() {
-            match outcome {
-                Outcome::Developed(image) => {
-                    self.developed = Some(ctx.load_texture(
-                        "developed-photo",
-                        color_image(&image),
-                        TextureOptions::LINEAR,
-                    ));
-                }
-                Outcome::Converted(style, result) => {
-                    self.preview_count += 1;
-                    let preview = Preview {
-                        result,
-                        painter: PatternPainter::default(),
-                        revision: self.preview_count,
-                    };
-                    self.previews.retain(|(known, _)| *known != style);
-                    self.previews.push((style, preview));
-                }
-                Outcome::Finished => {}
+            if let Outcome::Converted(style, result) = outcome {
+                self.preview_count += 1;
+                let preview = Preview {
+                    result,
+                    painter: PatternPainter::default(),
+                    revision: self.preview_count,
+                };
+                self.previews.retain(|(known, _)| *known != style);
+                self.previews.push((style, preview));
             }
         }
     }
 
-    fn preview(&self, ui: &mut Ui, shared: &Shared, style: Style) {
+    fn chosen(&self) -> Option<&Conversion> {
+        find(&self.previews, self.style)?.result.as_ref().ok()
+    }
+
+    fn finish(&self) -> Option<Action> {
+        let picture = self.picture.as_ref()?;
+        let project = Project {
+            pattern: self.chosen()?.pattern.clone(),
+            source: Some(Source {
+                photo: (*picture.photo).clone(),
+                mask: Some(picture.cutout.mask().clone()),
+                settings: SourceSettings {
+                    adjustments: self.adjustments,
+                    style: self.style,
+                    tuning: self.tuning,
+                    max_colors: self.max_colors,
+                    format: self.format,
+                    band: self.band,
+                },
+            }),
+        };
+        Some(Action::StartEditing(Box::new(project), self.name.clone()))
+    }
+
+    fn motif_preview(&self, ui: &mut Ui, shared: &Shared) {
         let mut area = ui.max_rect();
-        if self.compare && self.step == Step::Result {
-            let (left, right) = area.split_left_right_at_fraction(0.5);
+        if self.compare
+            && let Some(picture) = &self.picture
+        {
+            let (left, right) = area.split_left_right_at_fraction(0.4);
+            picture
+                .cutout
+                .paint_result(ui, left.with_max_x(left.right() - 12.0));
             area = right.with_min_x(right.left() + 12.0);
-            if let Some(texture) = &self.developed {
-                let slot = left.with_max_x(left.right() - 12.0);
-                let image = fit(slot, texture.resolution_vec2());
-                paint_checkerboard(ui, image);
-                paint_texture(ui, texture, image, Color32::WHITE);
-            }
         }
-        match find(&self.previews, style).map(|preview| (preview, &preview.result)) {
-            Some((preview, Ok(conversion))) => {
-                let pattern = &conversion.pattern;
-                let caption_height = 34.0;
-                let canvas = area.with_max_y(area.bottom() - caption_height);
-                preview.painter.paint(
-                    ui.painter(),
-                    &shared.art,
-                    pattern,
-                    preview.revision,
-                    Placement::fit(canvas, pattern.grid()),
-                    Look::default(),
-                );
-                let caption = if self.worker.is_busy() {
-                    shared.text(Text::Working).to_owned()
-                } else {
-                    format!(
-                        "{}   {}   {}",
-                        shared.size(pattern.worked_size_mm()),
-                        shared.beads(pattern.bead_count()),
-                        shared.colors(pattern.usage().len())
-                    )
-                };
-                ui.painter().text(
-                    area.center_bottom(),
-                    egui::Align2::CENTER_BOTTOM,
-                    caption,
-                    egui::FontId::new(17.0, theme::semibold()),
-                    theme::INK,
-                );
-            }
-            Some((_, Err(error))) => {
+        let Some(preview) = find(&self.previews, self.style) else {
+            message_in(ui, area, shared.text(Text::Working));
+            return;
+        };
+        let conversion = match &preview.result {
+            Ok(conversion) => conversion,
+            Err(error) => {
                 let message = match error {
                     ConversionError::NoBeads => Text::ErrorNoBeads,
                     ConversionError::EmptyImage => Text::ErrorEmptyImage,
                     ConversionError::Inconsistent(_) => Text::ErrorConversion,
                 };
                 message_in(ui, area, shared.text(message));
+                return;
             }
-            None => message_in(ui, area, shared.text(Text::Working)),
-        }
-    }
-
-    fn crop_editor(&mut self, ui: &mut Ui) {
-        let area = ui.max_rect();
-        let image = fit(area, self.photo_texture.resolution_vec2());
-        paint_texture(
-            ui,
-            &self.photo_texture,
-            image,
-            Color32::from_white_alpha(70),
-        );
-        let frame = crop_rect(image, self.adjustments.crop);
-        paint_checkerboard(ui, frame);
-        match &self.developed {
-            Some(texture) => paint_texture(ui, texture, frame, Color32::WHITE),
-            None => {
-                let crop = self.adjustments.crop;
-                let uv = Rect::from_min_size(pos2(crop.x, crop.y), vec2(crop.width, crop.height));
-                ui.painter()
-                    .image(self.photo_texture.id(), frame, uv, Color32::WHITE);
-            }
-        }
-        ui.painter().rect_stroke(
-            frame,
-            0.0,
-            Stroke::new(2.0, theme::GARNET),
-            StrokeKind::Outside,
-        );
-        let moved = ui
-            .interact(frame, Id::unique("crop-move"), Sense::drag())
-            .on_hover_cursor(CursorIcon::Grab);
-        let mut edited = frame.translate(moved.drag_delta());
-        let overflow = vec2(
-            (image.left() - edited.left()).max(0.0) + (image.right() - edited.right()).min(0.0),
-            (image.top() - edited.top()).max(0.0) + (image.bottom() - edited.bottom()).min(0.0),
-        );
-        edited = edited.translate(overflow);
-        let smallest = image.size() * SMALLEST_CROP;
-        for (position, corner) in [
-            frame.left_top(),
-            frame.right_top(),
-            frame.left_bottom(),
-            frame.right_bottom(),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let grip = Rect::from_center_size(corner, Vec2::splat(44.0));
-            let cursor = if position == 0 || position == 3 {
-                CursorIcon::ResizeNwSe
-            } else {
-                CursorIcon::ResizeNeSw
-            };
-            let response = ui
-                .interact(grip, Id::unique(("crop-corner", position)), Sense::drag())
-                .on_hover_cursor(cursor);
-            let painter = ui.painter();
-            painter.circle(
-                corner,
-                11.0,
-                theme::GARNET,
-                Stroke::new(3.0, theme::SURFACE),
+        };
+        let pattern = &conversion.pattern;
+        let grid = pattern.grid();
+        let paint = |rect: Rect| {
+            preview.painter.paint(
+                ui.painter(),
+                &shared.art,
+                pattern,
+                preview.revision,
+                Placement::fit(rect, grid),
+                Look::default(),
             );
-            if let Some(pointer) = response
-                .interact_pointer_pos()
-                .filter(|_| response.dragged())
-            {
-                move_corner(&mut edited, position, pointer, image, smallest);
-            }
-        }
-        if edited != frame {
-            self.adjustments.crop = Crop {
-                x: (edited.left() - image.left()) / image.width(),
-                y: (edited.top() - image.top()) / image.height(),
-                width: edited.width() / image.width(),
-                height: edited.height() / image.height(),
-            };
+        };
+        paint(area.shrink2(vec2(40.0, 48.0)));
+        let facts = if self.worker.is_busy() {
+            shared.text(Text::Working).to_owned()
+        } else {
+            format!(
+                "{} × {}   {}   {}",
+                grid.columns(),
+                grid.rows(),
+                shared.size(pattern.worked_size_mm()),
+                shared.beads(pattern.bead_count()),
+            )
+        };
+        caption(ui, area, &facts);
+        if let Some(frame) = actual_size_frame(ui, shared, area, grid.size_mm()) {
+            paint(frame);
         }
     }
 }
 
-fn available_beads(shared: &Shared, scope: Scope) -> Vec<Bead> {
+impl Preview {
+    fn success(&self) -> Option<(&Self, &Conversion)> {
+        self.result
+            .as_ref()
+            .ok()
+            .map(|conversion| (self, conversion))
+    }
+}
+
+impl Picture {
+    fn subject(&mut self) -> (Arc<Mask>, f32) {
+        let revision = self.cutout.revision();
+        if let Some((known, mask, aspect)) = &self.applied
+            && *known == revision
+        {
+            return (Arc::clone(mask), *aspect);
+        }
+        let mask = Arc::new(self.cutout.mask().clone());
+        let aspect = mask
+            .bounds()
+            .map_or(1.0, |(_, _, width, height)| width as f32 / height as f32);
+        self.applied = Some((revision, Arc::clone(&mask), aspect));
+        (mask, aspect)
+    }
+}
+
+fn actual_size_frame(ui: &Ui, shared: &Shared, area: Rect, size_mm: (f32, f32)) -> Option<Rect> {
+    const LARGEST: f32 = 200.0;
+    const NARROWEST: f32 = 116.0;
+    let size = vec2(size_mm.0, size_mm.1) * POINTS_PER_MM;
+    if size.x > LARGEST || size.y > LARGEST {
+        return None;
+    }
+    let frame = vec2((size.x + 28.0).max(NARROWEST), size.y + 54.0);
+    let outer = Rect::from_min_size(area.right_bottom() - frame, frame);
+    let painter = ui.painter();
+    painter.rect(
+        outer,
+        theme::RADIUS,
+        theme::SURFACE,
+        Stroke::new(1.0, theme::LINE),
+        StrokeKind::Inside,
+    );
+    painter.text(
+        outer.center_bottom() - vec2(0.0, 17.0),
+        Align2::CENTER_CENTER,
+        shared.text(Text::ActualSize),
+        FontId::new(14.0, theme::semibold()),
+        theme::INK_SOFT,
+    );
+    let inner = Rect::from_center_size(outer.center() - vec2(0.0, 13.0), size);
+    painter.rect_filled(inner, 2.0, theme::PANEL);
+    Some(inner)
+}
+
+fn caption(ui: &Ui, area: Rect, text: &str) {
+    ui.painter().text(
+        area.center_bottom(),
+        Align2::CENTER_BOTTOM,
+        text,
+        FontId::new(17.0, theme::semibold()),
+        theme::INK,
+    );
+}
+
+pub fn drop_zone(ui: &mut Ui, shared: &Shared, area: Rect) -> Option<Action> {
+    let zone = Rect::from_center_size(area.center(), vec2(area.width().min(560.0), 300.0));
+    let response = ui.interact(zone, ui.scope_id().with("drop-zone"), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, shared.text(Text::DropHint))
+    });
+    let border = if response.hovered() {
+        theme::GARNET
+    } else {
+        theme::INK_SOFT
+    };
+    let painter = ui.painter();
+    painter.rect(
+        zone,
+        14.0,
+        theme::SURFACE,
+        Stroke::new(2.0, border),
+        StrokeKind::Inside,
+    );
+    let line = |offset: f32, text: &str, font: FontId, color: egui::Color32| {
+        painter.text(
+            zone.center() + vec2(0.0, offset),
+            Align2::CENTER_CENTER,
+            text,
+            font,
+            color,
+        );
+    };
+    line(
+        -44.0,
+        icon::IMAGE,
+        FontId::proportional(64.0),
+        theme::GARNET,
+    );
+    let title = FontId::new(22.0, theme::semibold());
+    line(28.0, shared.text(Text::ChooseImage), title, theme::INK);
+    let body = FontId::proportional(17.0);
+    line(60.0, shared.text(Text::DropHint), body, theme::INK_SOFT);
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+        .then_some(Action::ChooseImage)
+}
+
+pub fn available_beads(shared: &Shared, scope: Scope) -> Vec<Bead> {
     scope
         .beads(shared)
         .into_iter()
@@ -674,66 +893,20 @@ fn find(previews: &[(Style, Preview)], style: Style) -> Option<&Preview> {
         .map(|(_, preview)| preview)
 }
 
-fn closeness(color_gap: f32) -> Text {
-    match color_gap {
-        gap if gap < 5.0 => Text::ColorsVeryClose,
-        gap if gap < 9.0 => Text::ColorsClose,
-        gap if gap < 15.0 => Text::ColorsApproximate,
-        _ => Text::ColorsFar,
+fn style_hint(style: Style) -> Text {
+    match style {
+        Style::Recognition => Text::StyleRecognitionHint,
+        Style::Silhouette => Text::StyleSilhouetteHint,
+        Style::Colors => Text::StyleColorsHint,
+        Style::Detailed => Text::StyleDetailedHint,
+        Style::Custom => Text::StyleCustomHint,
     }
 }
 
-fn move_corner(frame: &mut Rect, corner: usize, pointer: Pos2, image: Rect, smallest: Vec2) {
-    let target = image.clamp(pointer);
-    if corner.is_multiple_of(2) {
-        frame.min.x = target.x.min(frame.max.x - smallest.x);
-    } else {
-        frame.max.x = target.x.max(frame.min.x + smallest.x);
-    }
-    if corner < 2 {
-        frame.min.y = target.y.min(frame.max.y - smallest.y);
-    } else {
-        frame.max.y = target.y.max(frame.min.y + smallest.y);
-    }
-}
-
-fn crop_rect(image: Rect, crop: Crop) -> Rect {
-    Rect::from_min_size(
-        image.min + vec2(crop.x * image.width(), crop.y * image.height()),
-        vec2(crop.width * image.width(), crop.height * image.height()),
-    )
-}
-
-fn fit(area: Rect, size: Vec2) -> Rect {
-    let scale = (area.width() / size.x).min(area.height() / size.y);
-    Rect::from_center_size(area.center(), size * scale)
-}
-
-fn paint_texture(ui: &Ui, texture: &TextureHandle, rect: Rect, tint: Color32) {
-    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    ui.painter().image(texture.id(), rect, uv, tint);
-}
-
-fn paint_checkerboard(ui: &Ui, rect: Rect) {
-    const SQUARE: f32 = 12.0;
-    ui.painter().rect_filled(rect, 0.0, theme::SURFACE);
-    let mut mesh = Mesh::default();
-    let columns = (rect.width() / SQUARE).ceil() as usize;
-    let rows = (rect.height() / SQUARE).ceil() as usize;
-    for row in 0..rows {
-        for column in (row % 2..columns).step_by(2) {
-            let corner = rect.min + vec2(column as f32, row as f32) * SQUARE;
-            let square = Rect::from_min_size(corner, Vec2::splat(SQUARE)).intersect(rect);
-            mesh.add_colored_rect(square, theme::PANEL);
-        }
-    }
-    ui.painter().add(Shape::mesh(mesh));
-}
-
-fn message_in(ui: &Ui, area: Rect, message: &str) {
+pub fn message_in(ui: &Ui, area: Rect, message: &str) {
     let galley = ui.painter().layout(
         message.to_owned(),
-        egui::FontId::new(19.0, theme::semibold()),
+        FontId::new(19.0, theme::semibold()),
         theme::INK,
         area.width().min(420.0),
     );
@@ -745,31 +918,19 @@ fn technique_sample(ui: &mut Ui, shared: &Shared, technique: Technique) {
     let (rect, _) = ui.allocate_exact_size(vec2(72.0, 56.0), Sense::hover());
     let columns = 4;
     let rows = rows_for_columns(technique, columns, rect.width() / rect.height());
-    let Ok(grid) = Grid::new(technique, columns, rows) else {
+    let (Ok(grid), Some(plain), Some(accent)) = (
+        Grid::new(technique, columns, rows),
+        find_in_catalog("DB0200"),
+        find_in_catalog("DB0723"),
+    ) else {
         return;
     };
     let placement = Placement::fit(rect, &grid);
-    let Some(samples) = ["DB0200", "DB0723"]
-        .map(find_in_catalog)
-        .into_iter()
-        .collect::<Option<Vec<_>>>()
-    else {
-        return;
-    };
     for cell in grid.cells() {
-        let bead = samples[usize::from(is_accent(cell, rows))];
-        crate::bead_art::paint_bead(
-            ui.painter(),
-            &shared.art,
-            placement.rect(grid.bead_rect_mm(cell)),
-            bead,
-            technique,
-        );
+        let bead = if cell.row == rows / 2 { accent } else { plain };
+        let rect = placement.rect(grid.bead_rect_mm(cell));
+        paint_bead(ui.painter(), &shared.art, rect, bead, technique);
     }
-}
-
-fn is_accent(cell: Cell, rows: usize) -> bool {
-    cell.row == rows / 2
 }
 
 pub fn color_image(image: &image::RgbaImage) -> ColorImage {
@@ -777,22 +938,11 @@ pub fn color_image(image: &image::RgbaImage) -> ColorImage {
     ColorImage::from_rgba_unmultiplied(size, image.as_raw())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub fn fit_rect(area: Rect, size: Vec2) -> Rect {
+    let scale = (area.width() / size.x).min(area.height() / size.y);
+    Rect::from_center_size(area.center(), size * scale)
+}
 
-    #[test]
-    fn crop_corners_never_cross_or_leave_the_image() {
-        let image = Rect::from_min_size(pos2(100.0, 50.0), vec2(400.0, 300.0));
-        let smallest = image.size() * SMALLEST_CROP;
-        for corner in 0..4 {
-            for pointer in [pos2(-999.0, -999.0), pos2(999.0, 999.0), pos2(300.0, 200.0)] {
-                let mut frame = image.shrink(40.0);
-                move_corner(&mut frame, corner, pointer, image, smallest);
-                assert!(image.contains_rect(frame));
-                assert!(frame.width() >= smallest.x - 0.01);
-                assert!(frame.height() >= smallest.y - 0.01);
-            }
-        }
-    }
+pub fn whole_texture() -> Rect {
+    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))
 }

@@ -4,9 +4,12 @@ use std::thread;
 
 use egui::{Align, Align2, Context, Frame, Layout, Ui, ViewportCommand, vec2};
 use egui_phosphor::regular as icon;
+use perlune_core::format::Creation;
 use perlune_core::pattern::Pattern;
 use perlune_core::photo::Photo;
 use perlune_core::project::{EXTENSION, Project, write_atomically};
+use perlune_core::weave::Technique;
+use perlune_presence::Work;
 
 use crate::action::Action;
 use crate::beads::{BeadsScreen, dialog_buttons};
@@ -14,6 +17,7 @@ use crate::create::CreateScreen;
 use crate::editor::EditorScreen;
 use crate::export_dialog::{Choice, ExportDialog};
 use crate::home::{HomeScreen, drop_overlay};
+use crate::reading::ReadingScreen;
 use crate::shared::Shared;
 use crate::texts::Text;
 use crate::theme;
@@ -25,6 +29,7 @@ enum Screen {
     Home,
     Beads,
     Create(Box<CreateScreen>),
+    Read(Box<ReadingScreen>),
     Edit(Box<EditorScreen>),
 }
 
@@ -74,7 +79,18 @@ impl PerluneApp {
     }
 
     pub fn is_computing(&self) -> bool {
-        matches!(&self.screen, Screen::Create(create) if create.is_computing())
+        match &self.screen {
+            Screen::Create(create) => create.is_computing(),
+            Screen::Read(reading) => reading.is_computing(),
+            Screen::Home | Screen::Beads | Screen::Edit(_) => false,
+        }
+    }
+
+    pub fn selected_pixels(&self) -> Option<usize> {
+        match &self.screen {
+            Screen::Create(create) => create.selected_pixels(),
+            _ => None,
+        }
     }
 
     pub fn open_project_snapshot(&self) -> Option<Project> {
@@ -85,16 +101,55 @@ impl PerluneApp {
     }
 
     fn open_image(&mut self, ctx: &Context, path: &Path) {
+        let Ok(photo) = Photo::open(path) else {
+            let message = self.shared.text(Text::ErrorImage).to_owned();
+            self.shared.notify(ctx, message);
+            return;
+        };
+        let name = CreateScreen::name_from(path);
+        match &mut self.screen {
+            Screen::Create(create) => create.set_picture(ctx, photo, None, name),
+            Screen::Read(_) => {
+                self.screen = Screen::Read(Box::new(ReadingScreen::new(ctx, photo, name)));
+            }
+            Screen::Home | Screen::Beads | Screen::Edit(_) => {
+                let mut create = CreateScreen::new(ctx, Creation::Earrings);
+                create.set_picture(ctx, photo, None, name);
+                self.screen = Screen::Create(Box::new(create));
+            }
+        }
+    }
+
+    pub fn read_beadwork(&mut self, ctx: &Context, path: &Path) {
         match Photo::open(path) {
             Ok(photo) => {
                 let name = CreateScreen::name_from(path);
-                self.screen = Screen::Create(Box::new(CreateScreen::new(ctx, photo, name)));
+                self.screen = Screen::Read(Box::new(ReadingScreen::new(ctx, photo, name)));
             }
             Err(_) => {
                 let message = self.shared.text(Text::ErrorImage).to_owned();
                 self.shared.notify(ctx, message);
             }
         }
+    }
+
+    fn pick_picture(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .add_filter(self.shared.text(Text::PictureFiles), &PICTURE_EXTENSIONS)
+            .pick_file()
+    }
+
+    fn announce_work(&self) {
+        let woven = |technique| match technique {
+            Technique::BrickStitch => Work::BrickStitch,
+            Technique::Loom => Work::Loom,
+        };
+        self.shared.announce(match &self.screen {
+            Screen::Home | Screen::Beads => Work::Idle,
+            Screen::Read(_) => Work::PreparingPicture,
+            Screen::Create(create) => woven(create.technique()),
+            Screen::Edit(editor) => woven(editor.pattern().technique()),
+        });
     }
 
     fn open_project(&mut self, ctx: &Context, path: &Path) {
@@ -138,13 +193,18 @@ impl PerluneApp {
     fn perform(&mut self, ctx: &Context, action: Action) {
         match action {
             Action::Back => self.screen = Screen::Home,
+            Action::Create(creation) => {
+                self.screen = Screen::Create(Box::new(CreateScreen::new(ctx, creation)));
+            }
+            Action::RebuildFromPhoto => {
+                if let Some(path) = self.pick_picture() {
+                    self.read_beadwork(ctx, &path);
+                }
+            }
             Action::Home => self.depart(ctx, Departure::Home),
             Action::ShowBeads => self.screen = Screen::Beads,
             Action::ChooseImage => {
-                let picked = rfd::FileDialog::new()
-                    .add_filter(self.shared.text(Text::PictureFiles), &PICTURE_EXTENSIONS)
-                    .pick_file();
-                if let Some(path) = picked {
+                if let Some(path) = self.pick_picture() {
                     self.open_image(ctx, &path);
                 }
             }
@@ -203,6 +263,7 @@ impl PerluneApp {
                 editor.name = CreateScreen::name_from(&path);
                 editor.mark_saved(path.clone());
                 self.shared.remember(ctx, &path);
+                self.home.refresh();
                 let message = self.shared.text(Text::Saved).to_owned();
                 self.shared.notify(ctx, message);
                 true
@@ -411,11 +472,13 @@ impl eframe::App for PerluneApp {
             Screen::Home => self.home.show(ui, &mut self.shared),
             Screen::Beads => self.beads.show(ui, &mut self.shared),
             Screen::Create(create) => create.show(ui, &mut self.shared),
+            Screen::Read(reading) => reading.show(ui, &mut self.shared),
             Screen::Edit(editor) => editor.show(ui, &mut self.shared),
         };
         self.dialogs(ui);
         self.toast(ui);
         self.handle_files(ui);
+        self.announce_work();
         if let Some(action) = action {
             self.perform(ui.ctx(), action);
         }
