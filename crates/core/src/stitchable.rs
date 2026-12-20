@@ -209,12 +209,12 @@ fn slot_at(grid: &Grid, beads: &[Option<Slot>], cell: Cell) -> Option<Slot> {
     beads[grid.index(cell)?]
 }
 
-pub(crate) fn make_stitchable(grid: &Grid, beads: &mut [Option<Slot>]) {
+pub(crate) fn make_stitchable(grid: &Grid, beads: &mut [Option<Slot>], wanted_gaps: &[usize]) {
     if grid.technique() != Technique::BrickStitch {
         return;
     }
     keep_largest_piece(grid, beads);
-    fill_single_gaps(grid, beads);
+    fill_single_gaps(grid, beads, wanted_gaps);
     while let Some(base) = starting_row_of(grid, beads) {
         let attachments = attach_segments(grid, beads, base);
         let (attached, loose): (Vec<&Attachment>, Vec<&Attachment>) = attachments
@@ -262,7 +262,7 @@ fn missing_support(
         })
 }
 
-fn fill_single_gaps(grid: &Grid, beads: &mut [Option<Slot>]) {
+fn fill_single_gaps(grid: &Grid, beads: &mut [Option<Slot>], wanted_gaps: &[usize]) {
     let gaps: Vec<_> = grid
         .cells()
         .filter(|&cell| slot_at(grid, beads, cell).is_none())
@@ -271,7 +271,10 @@ fn fill_single_gaps(grid: &Grid, beads: &mut [Option<Slot>]) {
             let right = Cell::new(cell.row, cell.column + 1);
             slot_at(grid, beads, left)?;
             slot_at(grid, beads, right)?;
-            Some((grid.index(cell)?, majority_slot(grid, beads, cell)?))
+            let index = grid
+                .index(cell)
+                .filter(|index| !wanted_gaps.contains(index))?;
+            Some((index, majority_slot(grid, beads, cell)?))
         })
         .collect();
     for (index, slot) in gaps {
@@ -409,7 +412,7 @@ mod tests {
         for drawing in drawings {
             let source = brick(drawing[0].len(), drawing);
             let mut beads = source.beads().to_vec();
-            make_stitchable(source.grid(), &mut beads);
+            make_stitchable(source.grid(), &mut beads, &[]);
             let repaired = Pattern::new(*source.grid(), source.palette().to_vec(), beads).unwrap();
             let loose = check(&repaired)
                 .into_iter()

@@ -1,4 +1,6 @@
 mod assign;
+mod face;
+mod flatten;
 mod labels;
 mod layout;
 mod miniature;
@@ -19,6 +21,7 @@ use crate::stitchable::make_stitchable;
 use crate::weave::{Grid, Technique};
 
 pub const MAX_COLORS: usize = 60;
+const SOFTNESS: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -143,7 +146,7 @@ impl Recipe {
             match self.style {
                 Style::Silhouette => (1.0, 22.0, 4, 0.5, 5),
                 Style::Colors => (0.9, 14.0, 3, 0.5, 4),
-                _ => (0.55, 13.0, 1, 0.45, 2),
+                _ => (0.75, 13.0, 1, 0.45, 2),
             };
         Approach {
             labels: LabelOptions {
@@ -152,6 +155,8 @@ impl Recipe {
                 rare_color_boost,
                 separation,
                 calming_rounds,
+                softness: SOFTNESS,
+                columns: 0,
             },
             proportions: self.tuning.proportions,
             symmetry: self.tuning.symmetry,
@@ -198,11 +203,12 @@ pub fn convert(
     };
     let Draft {
         mut slots,
+        gaps,
         chosen,
         color_gap,
     } = draft.ok_or(ConversionError::EmptyImage)?;
     if !fills {
-        make_stitchable(&grid, &mut slots);
+        make_stitchable(&grid, &mut slots, &gaps);
     }
 
     let mut beads: Vec<Bead> = chosen
@@ -247,6 +253,7 @@ pub fn pick_beads(colors: &[Lab], available: &[Bead], max_colors: usize) -> Vec<
 
 struct Draft {
     slots: Vec<Option<Slot>>,
+    gaps: Vec<usize>,
     chosen: Vec<usize>,
     color_gap: f32,
 }
@@ -271,6 +278,7 @@ fn simplified(
     let result = miniature(&image, grid, candidates, &recipe.approach(budget))?;
     Some(Draft {
         slots: result.slots,
+        gaps: result.gaps,
         chosen: result.beads,
         color_gap: result.color_gap,
     })
@@ -319,6 +327,7 @@ fn detailed(
     let color_gap = average_gap(&targets, &slots, &colors);
     Some(Draft {
         slots,
+        gaps: Vec::new(),
         chosen,
         color_gap,
     })

@@ -112,6 +112,16 @@ impl Lab {
         (self.l - other.l).powi(2) + (self.a - other.a).powi(2) + (self.b - other.b).powi(2)
     }
 
+    pub fn chroma(self) -> f32 {
+        self.a.hypot(self.b)
+    }
+
+    pub fn hue_gap(self, other: Self) -> f32 {
+        let gap = (self.b.atan2(self.a) - other.b.atan2(other.a)).to_degrees();
+        let gap = gap.rem_euclid(360.0);
+        gap.min(360.0 - gap)
+    }
+
     pub fn plus(self, other: Self, scale: f32) -> Self {
         Self {
             l: self.l + other.l * scale,

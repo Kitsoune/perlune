@@ -1,3 +1,4 @@
+use super::face::Face;
 use super::labels::LabelMap;
 
 const MIRROR_THRESHOLD: f32 = 0.68;
@@ -56,7 +57,12 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    pub fn new(map: &LabelMap, proportions: f32, allow_symmetry: bool) -> Self {
+    pub fn new(
+        map: &LabelMap,
+        proportions: f32,
+        allow_symmetry: bool,
+        face: Option<&Face>,
+    ) -> Self {
         let mirror = allow_symmetry.then(|| mirror_axis(map)).flatten();
         let (start, span) = match mirror {
             Some(axis) => {
@@ -65,14 +71,19 @@ impl Layout {
             }
             None => (0.0, map.width),
         };
-        let mut columns = changes_across(map, start, span);
+        let mut columns = spread(&changes_across(map, start, span));
+        let mut rows = spread(&changes_down(map));
+        if let Some(face) = face {
+            let ((x, y), unit) = (face.center(), face.eye_distance());
+            favor(&mut columns, x - start - unit * 1.1, x - start + unit * 1.1);
+            favor(&mut rows, y - unit * 0.6, y + unit * 1.1);
+        }
         if mirror.is_some() {
             make_even(&mut columns);
         }
-        let rows = changes_down(map);
         Self {
-            across: Axis::new(start, &spread(&columns), proportions),
-            down: Axis::new(0.0, &spread(&rows), proportions),
+            across: Axis::new(start, &columns, proportions),
+            down: Axis::new(0.0, &rows, proportions),
             mirror,
         }
     }
@@ -99,6 +110,16 @@ fn changes_across(map: &LabelMap, start: f32, span: usize) -> Vec<f32> {
             changed as f32
         })
         .collect()
+}
+
+fn favor(values: &mut [f32], from: f32, to: f32) {
+    const FACE_BONUS: f32 = 1.25;
+    let average = values.iter().sum::<f32>() / values.len() as f32;
+    for (index, value) in values.iter_mut().enumerate() {
+        if (from..to).contains(&(index as f32)) {
+            *value = value.max(average) * FACE_BONUS;
+        }
+    }
 }
 
 fn make_even(values: &mut [f32]) {
@@ -165,6 +186,9 @@ mod tests {
                 .collect(),
             beads: Vec::new(),
             colors: Vec::new(),
+            outlined: None,
+            flat: Vec::new(),
+            weights: Vec::new(),
         }
     }
 
@@ -188,8 +212,8 @@ mod tests {
         let mut drawing = ["abababab", "babababa"].repeat(10);
         drawing.extend(vec!["aaaaaaaa"; 60]);
         let map = map(&drawing);
-        let plain = Layout::new(&map, 0.0, false).down.to_grid(20.0);
-        let adapted = Layout::new(&map, 1.0, false).down.to_grid(20.0);
+        let plain = Layout::new(&map, 0.0, false, None).down.to_grid(20.0);
+        let adapted = Layout::new(&map, 1.0, false, None).down.to_grid(20.0);
         assert!((plain - 0.25).abs() < 0.01);
         assert!(adapted > 0.38, "{adapted}");
     }
@@ -197,10 +221,10 @@ mod tests {
     #[test]
     fn symmetry_is_found_even_off_center() {
         let symmetric = map(&["..abba....", "..aaaa....", ".baaaab...", "..b..b...."].repeat(5));
-        let axis = Layout::new(&symmetric, 0.0, true).mirror;
+        let axis = Layout::new(&symmetric, 0.0, true, None).mirror;
         assert!((axis.unwrap() - 4.0).abs() < 0.3, "{axis:?}");
         let lopsided = map(&["aaabbbbbbb", "aaaabbbbbb", "aabbbbbbbb"].repeat(5));
-        assert_eq!(Layout::new(&lopsided, 0.0, true).mirror, None);
-        assert_eq!(Layout::new(&symmetric, 0.0, false).mirror, None);
+        assert_eq!(Layout::new(&lopsided, 0.0, true, None).mirror, None);
+        assert_eq!(Layout::new(&symmetric, 0.0, false, None).mirror, None);
     }
 }

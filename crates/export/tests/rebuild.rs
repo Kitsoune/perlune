@@ -87,7 +87,7 @@ fn bead_at(pattern: &Pattern, row: i32, half_column: i32) -> Option<&Bead> {
 
 fn agreement(expected: &Pattern, found: &Pattern) -> f32 {
     let grid = expected.grid();
-    let offsets = (-2..=2).flat_map(|row| (-4..=4).map(move |half| (row, half)));
+    let offsets = (-6..=6).flat_map(|row| (-8..=8).map(move |half| (row, half)));
     offsets
         .map(|(row_offset, half_offset)| {
             let same = grid

@@ -23,14 +23,14 @@ struct Costs<'a> {
 }
 
 impl<'a> Costs<'a> {
-    fn new(targets: &[Lab], candidates: &'a [Lab], selection: &Selection) -> Self {
+    fn new(targets: &[(Lab, f32)], candidates: &'a [Lab], selection: &Selection) -> Self {
         let groups = group_similar(targets, selection);
         let by_candidate = candidates
             .par_iter()
             .map(|&candidate| {
                 groups
                     .iter()
-                    .map(|&(color, _)| delta_e(color, candidate).powi(2))
+                    .map(|&(color, _)| mismatch(color, candidate).powi(2))
                     .collect()
             })
             .collect();
@@ -83,14 +83,22 @@ impl<'a> Costs<'a> {
     }
 }
 
-fn group_similar(targets: &[Lab], selection: &Selection) -> Vec<(Lab, f32)> {
+pub(super) fn mismatch(target: Lab, bead: Lab) -> f32 {
+    const HUE_WEIGHT: f32 = 0.5;
+    const LARGEST_HUE_GAP: f32 = 40.0;
+    let vividness = (target.chroma().min(bead.chroma()) / 60.0).min(1.0);
+    let hue_gap = target.hue_gap(bead).min(LARGEST_HUE_GAP);
+    delta_e(target, bead) + hue_gap * vividness * HUE_WEIGHT
+}
+
+fn group_similar(targets: &[(Lab, f32)], selection: &Selection) -> Vec<(Lab, f32)> {
     let mut groups: HashMap<[i32; 3], (Lab, f32)> = HashMap::new();
-    for &target in targets {
+    for &(target, weight) in targets {
         let key = [target.l, target.a, target.b]
             .map(|value| (value / selection.group_size).round() as i32);
         let (sum, count) = groups.entry(key).or_default();
-        *sum = sum.plus(target, 1.0);
-        *count += 1.0;
+        *sum = sum.plus(target, weight);
+        *count += weight;
     }
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_unstable_by_key(|&(key, _)| key);
@@ -106,6 +114,15 @@ fn group_similar(targets: &[Lab], selection: &Selection) -> Vec<(Lab, f32)> {
 }
 
 pub(super) fn choose(targets: &[Lab], candidates: &[Lab], selection: &Selection) -> Vec<usize> {
+    let weighted: Vec<(Lab, f32)> = targets.iter().map(|&target| (target, 1.0)).collect();
+    choose_weighted(&weighted, candidates, selection)
+}
+
+pub(super) fn choose_weighted(
+    targets: &[(Lab, f32)],
+    candidates: &[Lab],
+    selection: &Selection,
+) -> Vec<usize> {
     if targets.is_empty() || candidates.is_empty() || selection.max_colors == 0 {
         return Vec::new();
     }
