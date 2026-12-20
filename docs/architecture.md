@@ -43,13 +43,14 @@ A Delica 11/0 bead is a cylinder, about 1.6 mm wide and 1.3 mm long. The two tec
 A bead pattern is closer to an icon than to a small photo. An earring has about 200 beads, so the engine decides what deserves a bead instead of shrinking the picture.
 
 1. **Isolating.** The subject is found by a small neural network that runs on the computer, then corrected with the selection tools. The picture is cropped to the subject, so every bead counts.
-2. **Choosing references.** The palette is picked directly among real beads, never computed first and matched afterwards. A greedy search followed by swaps minimizes the squared CIEDE2000 difference, with a minimum distance between two chosen beads so that no two look alike.
-3. **Labelling.** Every pixel receives one of these beads. From here on there are no more shades, only areas.
-4. **Proportions.** Rows and columns where little changes are narrowed, busy ones are widened. A face gains beads, long legs lose some. The idea comes from axis-aligned image retargeting.
-5. **Symmetry.** When the subject looks nearly the same on both sides of a vertical axis, both halves vote together.
-6. **Voting.** Each bead takes the label that covers most of its area, with a bonus for contrast. The grid is tried at several offsets and the clearest one wins.
-7. **Protecting details.** Small, contrasting, solid areas such as eyes are found beforehand and keep their beads even when they would lose the vote.
-8. **Making it stitchable.** In brick stitch a bead hangs from the thread between two beads of a neighboring row. Beads with no such thread are supported or removed.
+2. **Flattening.** Soft shadows, highlights and thin outlines are merged into the area they belong to, at a scale measured in beads. A shadow on a red coat stays red, a black outline does not become a row of black beads.
+3. **Choosing references.** The palette is picked directly among real beads, never computed first and matched afterwards. A greedy search followed by swaps minimizes the squared CIEDE2000 difference, with a minimum distance between two chosen beads so that no two look alike.
+4. **Labelling.** Every pixel receives one of these beads. From here on there are no more shades, only areas.
+5. **Proportions.** Rows and columns where little changes are narrowed, busy ones are widened. A face gains beads, long legs lose some. The idea comes from axis-aligned image retargeting.
+6. **Symmetry.** When the subject looks nearly the same on both sides of a vertical axis, both halves vote together.
+7. **Voting.** Each bead takes the label that covers most of its area, with a bonus for contrast. The grid is tried at several offsets and the clearest one wins.
+8. **Protecting details.** Small, contrasting, solid areas such as eyes are found beforehand and keep their beads even when they would lose the vote. When a pair of eyes is found, the face receives more beads, and the nose, mouth and cheeks are drawn on its axis.
+9. **Making it stitchable.** In brick stitch a bead hangs from the thread between two beads of a neighboring row. Beads with no such thread are supported or removed.
 
 | Style | Colors | Proportions | Details | Smallest area |
 | --- | --- | --- | --- | --- |
@@ -65,11 +66,12 @@ See the [measurements before and after](comparison.md).
 
 ## From beadwork to pattern
 
-1. Thin gaps and highlights are extracted from the photo. Large color areas are ignored on purpose, they would hide the beads.
-2. The picture is compared with shifted copies of itself. The shifts that match give the bead size, the tilt and the technique.
-3. Several candidates are aligned on the photo. The one whose points fall best between the gaps wins.
-4. Each bead is read in its center with a median, so that a highlight does not change its color.
-5. The grid follows the weave, not the photo. Rows that look misaligned are reported, and so are beads whose color is uncertain.
+1. A photo of finished work is recognized by the regularity of its beads, even when it is given to the normal creation path.
+2. Thin gaps and highlights are extracted from the photo. Large color areas are ignored on purpose, they would hide the beads.
+3. The picture is compared with shifted copies of itself. The shifts that match give the bead size, the tilt and the technique.
+4. Several candidates are aligned on the photo. The one whose points fall best between the gaps wins.
+5. Each bead is read in its center with a median, so that a highlight does not change its color.
+6. The grid follows the weave, not the photo. Rows that look misaligned are reported, and so are beads whose color is uncertain.
 
 When the photo is too small, blurred or seen at an angle, the confidence is low and the user sets the size, the tilt and the position by hand. Perspective is only corrected through a tilt and a slant. Loom work needs a sharper photo than brick stitch, about 18 pixels per bead, because the gaps between beads of a row are very thin.
 

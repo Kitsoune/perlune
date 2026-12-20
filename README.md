@@ -31,7 +31,7 @@ Perlune computes the chart instead. Every cell is a bead that exists, sits where
 - **Finds the subject.** Automatic detection, then brush, eraser, lasso, polygon, magic wand and area tools to correct it.
 - **Keeps the essentials.** Outline, eyes and key details, with few colors. Three styles side by side, and a manual mode.
 - **Uses real beads.** 1,288 Miyuki Delica 11/0 references, only the beads you own, or a collection of your choice.
-- **Reads finished work.** Give it a photo of beadwork and it recovers an editable pattern, with your help when the photo is hard to read.
+- **Reads finished work.** Give it a photo of beadwork and it recovers an editable pattern bead by bead, even from the normal creation path, with your help when the photo is hard to read.
 - **Lets you retouch.** Brush, fill, picker, selection, eraser, replace a color everywhere, undo.
 - **Checks the weave.** Perlune warns you when a bead has no thread to hang from, and tells you which row to start with.
 - **Counts for you.** Beads and grams per reference, and what is missing from your stock.
@@ -45,7 +45,7 @@ The interface is in French, and switches to English in one click. Everything run
   <img src="docs/images/comparison.png" alt="Four drawings, the result of version 0.1, then the three styles of version 0.2" width="100%">
 </p>
 
-For each subject, from left to right: the drawing, version 0.1, then the Recognition, Silhouette and Colors styles. The nutcracker went from 6,378 beads to 239. The [full measurements](docs/comparison.md) also say what remains hard.
+For each subject, from left to right: the drawing, version 0.1, then the Recognition, Silhouette and Colors styles. The nutcracker went from 6,378 beads to 233. The [full measurements](docs/comparison.md) also say what remains hard.
 
 ## Two techniques, two patterns
 
