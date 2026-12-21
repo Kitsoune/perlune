@@ -37,6 +37,7 @@ fn gallery() {
     workshop.harness.run_steps(60);
     capture(&mut workshop, "home.png");
 
+    workshop.click("Start from a picture");
     workshop.click("Earrings");
     capture(&mut workshop, "format.png");
     workshop.click("Continue");
@@ -65,6 +66,25 @@ fn gallery() {
     capture(&mut workshop, "editor.png");
     workshop.click("Export");
     capture(&mut workshop, "export.png");
+    workshop.harness.key_press(egui::Key::Escape);
+    workshop.settle();
+
+    workshop.click("Home");
+    workshop.click("Don't save");
+    workshop.click("Start drawing");
+    workshop.click("Earrings");
+    capture(&mut workshop, "draw.png");
+    workshop.click("Start drawing");
+    workshop.harness.run_steps(60);
+    capture(&mut workshop, "draw-blank.png");
+    workshop.click("Add a color");
+    workshop.click("DB0010");
+    for row in 0..8 {
+        let y = 330.0 + row as f32 * 23.0;
+        let inset = (row as f32 - 3.5).abs() * 14.0;
+        workshop.drag(pos2(400.0 + inset, y), pos2(640.0 - inset, y));
+    }
+    capture(&mut workshop, "draw-editor.png");
 }
 
 #[test]
@@ -78,6 +98,7 @@ fn small_window_gallery() {
     capture(&mut workshop, "small-settings.png");
     workshop.harness.key_press(egui::Key::Escape);
     workshop.settle();
+    workshop.click("Start from a picture");
     workshop.click("Bracelet");
     capture(&mut workshop, "small-format.png");
     workshop.click("Continue");
@@ -94,6 +115,7 @@ fn small_window_gallery() {
 fn private_gallery() {
     let private = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../prive");
     let mut workshop = Workshop::open("private-gallery");
+    workshop.click("Partir d'une image");
     workshop.click("Boucles d'oreilles");
     workshop.click("Continuer");
     workshop.open_file(&private.join("penguin-crop.png"));
@@ -151,6 +173,7 @@ fn demonstration() {
     workshop.harness.state_mut().replay_intro();
     film.hold(&mut workshop, 26);
     film.hold(&mut workshop, 10);
+    workshop.click("Start from a picture");
     workshop.click("Earrings");
     film.hold(&mut workshop, 10);
     workshop.click("Continue");

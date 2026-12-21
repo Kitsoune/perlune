@@ -9,10 +9,11 @@ use egui::{
     StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
-use perlune_core::format::Creation;
+use perlune_core::bead::find_in_catalog;
 use perlune_core::language::Language;
 use perlune_core::pattern::Pattern;
 use perlune_core::project::Project;
+use perlune_core::weave::{Grid, Technique};
 
 use crate::action::Action;
 use crate::bead_art::{Look, PatternPainter, Placement};
@@ -21,9 +22,9 @@ use crate::texts::Text;
 use crate::theme::{self, RADIUS};
 use crate::widgets::{checkbox, focus_ring, icon_button, quiet_button, radio};
 
-const SMALLEST_TILE: f32 = 292.0;
-const LARGEST_TILE: f32 = 440.0;
-const LIBRARY_HEIGHT: f32 = 360.0;
+const SMALLEST_ENTRY: f32 = 250.0;
+const LARGEST_ENTRY: f32 = 300.0;
+const LIBRARY_HEIGHT: f32 = 330.0;
 const GAP: f32 = 18.0;
 const NIGHT_OVERLAP: f32 = 120.0;
 
@@ -68,7 +69,9 @@ type Loaded = (PathBuf, Option<Pattern>);
 
 pub struct HomeScreen {
     logo: Sample,
-    samples: [(Creation, Sample); 4],
+    converted: Sample,
+    drawing: Sample,
+    picture: Option<egui::TextureHandle>,
     shelf: HashMap<PathBuf, Option<Sample>>,
     loading: Option<Receiver<Loaded>>,
     listed: Vec<PathBuf>,
@@ -76,27 +79,11 @@ pub struct HomeScreen {
 
 impl HomeScreen {
     pub fn new() -> Self {
-        let sample = |creation, bytes| (creation, Sample::new(bytes));
         Self {
             logo: Sample::new(include_bytes!("../assets/moon.perlune")),
-            samples: [
-                sample(
-                    Creation::Earrings,
-                    include_bytes!("../assets/sample-earrings.perlune").as_slice(),
-                ),
-                sample(
-                    Creation::Bracelet,
-                    include_bytes!("../assets/sample-bracelet.perlune"),
-                ),
-                sample(
-                    Creation::Brooch,
-                    include_bytes!("../assets/sample-brooch.perlune"),
-                ),
-                sample(
-                    Creation::Custom,
-                    include_bytes!("../assets/sample-custom.perlune"),
-                ),
-            ],
+            converted: Sample::new(include_bytes!("../assets/sample-brooch.perlune")),
+            drawing: Sample::of(drawing_in_progress()),
+            picture: None,
             shelf: HashMap::new(),
             loading: None,
             listed: Vec::new(),
@@ -159,7 +146,7 @@ impl HomeScreen {
                             );
                             ui.add_space(10.0);
                             night_bottom = ui.cursor().top() + NIGHT_OVERLAP;
-                            action = action.take().or(self.creations(ui, shared));
+                            action = action.take().or(self.entries(ui, shared));
                             ui.add_space(30.0);
                             action = action.take().or(self.library(ui, shared));
                         });
@@ -240,10 +227,6 @@ impl HomeScreen {
                     let settings = shared.text(Text::Settings);
                     let opener = icon_button(ui, icon::GEAR, settings, true);
                     settings_menu(&opener, shared);
-                    let beads = format!("{}  {}", icon::DOTS_NINE, shared.text(Text::MyBeads));
-                    if quiet_button(ui, &beads).clicked() {
-                        action = Some(Action::ShowBeads);
-                    }
                     let open = format!("{}  {}", icon::FOLDER_OPEN, shared.text(Text::OpenPattern));
                     if quiet_button(ui, &open).clicked() {
                         action = Some(Action::ChooseProject);
@@ -254,19 +237,120 @@ impl HomeScreen {
         action
     }
 
-    fn creations(&self, ui: &mut Ui, shared: &Shared) -> Option<Action> {
-        let width = (ui.available_width() - GAP * 3.0) / 4.0;
-        let height = (ui.clip_rect().height() - LIBRARY_HEIGHT).clamp(SMALLEST_TILE, LARGEST_TILE);
+    fn entries(&mut self, ui: &mut Ui, shared: &Shared) -> Option<Action> {
+        let width = (ui.available_width() - GAP) / 2.0;
+        let height =
+            (ui.clip_rect().height() - LIBRARY_HEIGHT).clamp(SMALLEST_ENTRY, LARGEST_ENTRY);
+        let picture = self
+            .picture
+            .get_or_insert_with(|| {
+                let image = image::load_from_memory(include_bytes!("../assets/cat.png"))
+                    .map(|image| image.into_rgba8())
+                    .unwrap_or_default();
+                ui.ctx().load_texture(
+                    "home-picture",
+                    crate::create::color_image(&image),
+                    egui::TextureOptions::LINEAR,
+                )
+            })
+            .clone();
         let mut action = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            for (creation, sample) in &self.samples {
-                if creation_tile(ui, shared, *creation, sample, vec2(width, height)).clicked() {
-                    action = Some(Action::Create(*creation));
-                }
+            let size = vec2(width, height);
+            let image = Entry {
+                icon: icon::IMAGE,
+                title: shared.text(Text::FromImageTitle),
+                hint: shared.text(Text::FromImageHint),
+                button: shared.text(Text::FromImageStart),
+            };
+            if entry_card(ui, &image, size, |ui, stage| {
+                self.paint_conversion(ui, shared, &picture, stage);
+            })
+            .clicked()
+            {
+                action = Some(Action::StartFromImage);
+            }
+            let drawing = Entry {
+                icon: icon::PAINT_BRUSH,
+                title: shared.text(Text::DrawTitle),
+                hint: shared.text(Text::DrawHint),
+                button: shared.text(Text::DrawStart),
+            };
+            if entry_card(ui, &drawing, size, |ui, stage| {
+                self.paint_drawing(ui, shared, stage);
+            })
+            .clicked()
+            {
+                action = Some(Action::Draw);
             }
         });
         action
+    }
+
+    fn paint_conversion(
+        &self,
+        ui: &Ui,
+        shared: &Shared,
+        picture: &egui::TextureHandle,
+        stage: Rect,
+    ) {
+        let inner = stage.shrink(22.0);
+        let half = vec2((inner.width() - 44.0) / 2.0, inner.height());
+        let left = Rect::from_min_size(inner.min, half);
+        let right = Rect::from_min_size(pos2(inner.right() - half.x, inner.top()), half);
+        let photo = crate::create::fit_rect(left.shrink(6.0), picture.resolution_vec2());
+        ui.painter()
+            .rect_filled(photo.expand(6.0), 6.0, theme::MOON);
+        ui.painter().image(
+            picture.id(),
+            photo,
+            crate::create::whole_texture(),
+            Color32::WHITE,
+        );
+        ui.painter().text(
+            pos2(inner.center().x, inner.center().y),
+            Align2::CENTER_CENTER,
+            icon::ARROW_RIGHT,
+            FontId::proportional(28.0),
+            theme::GOLD,
+        );
+        self.converted.paint_at(
+            ui,
+            shared,
+            Placement::fit(right.shrink(4.0), self.converted.pattern.grid()),
+            stage,
+        );
+    }
+
+    fn paint_drawing(&self, ui: &Ui, shared: &Shared, stage: Rect) {
+        let grid = self.drawing.pattern.grid();
+        let placement = Placement::fit(stage.shrink(26.0), grid);
+        self.drawing.painter.paint(
+            &ui.painter_at(stage),
+            &shared.art,
+            &self.drawing.pattern,
+            0,
+            placement,
+            Look {
+                empty_cells: Some(Color32::from_white_alpha(46)),
+                ..Look::default()
+            },
+        );
+        let last = grid
+            .cells()
+            .filter(|&cell| self.drawing.pattern.slot_at(cell).is_some())
+            .min_by_key(|cell| (cell.row, std::cmp::Reverse(cell.column)));
+        if let Some(cell) = last {
+            let bead = placement.rect(grid.bead_rect_mm(cell));
+            ui.painter().text(
+                bead.right_top() + vec2(4.0, -2.0),
+                Align2::LEFT_BOTTOM,
+                icon::PAINT_BRUSH,
+                FontId::proportional(36.0),
+                theme::GOLD,
+            );
+        }
     }
 
     fn library(&self, ui: &mut Ui, shared: &Shared) -> Option<Action> {
@@ -281,9 +365,29 @@ impl HomeScreen {
                 action = self.recent(ui, shared);
             });
             ui.vertical(|ui| {
-                ui.label(theme::heading(shared.text(Text::HaveBeadwork)));
+                ui.label(theme::heading(shared.text(Text::BeadLibraryTitle)));
                 ui.add_space(4.0);
-                if rebuild_tile(ui, shared).clicked() {
+                if side_tile(
+                    ui,
+                    icon::DOTS_NINE,
+                    Text::MyBeads,
+                    Text::BeadLibraryHint,
+                    shared,
+                )
+                .clicked()
+                {
+                    action = Some(Action::ShowBeads);
+                }
+                ui.add_space(10.0);
+                if side_tile(
+                    ui,
+                    icon::CAMERA,
+                    Text::RebuildTitle,
+                    Text::RebuildHint,
+                    shared,
+                )
+                .clicked()
+                {
                     action = Some(Action::RebuildFromPhoto);
                 }
             });
@@ -372,76 +476,130 @@ fn tile(ui: &mut Ui, label: &str, size: egui::Vec2) -> (Rect, Response) {
     (rect, response.on_hover_cursor(CursorIcon::PointingHand))
 }
 
-fn creation_tile(
+struct Entry<'a> {
+    icon: &'a str,
+    title: &'a str,
+    hint: &'a str,
+    button: &'a str,
+}
+
+fn entry_card(
     ui: &mut Ui,
-    shared: &Shared,
-    creation: Creation,
-    sample: &Sample,
+    entry: &Entry<'_>,
     size: egui::Vec2,
+    illustrate: impl FnOnce(&Ui, Rect),
 ) -> Response {
-    const LEGEND: f32 = 78.0;
-    let name = shared.creation_name(creation);
-    let (rect, response) = tile(ui, name, size);
-    let stage = Rect::from_min_max(
-        rect.min + vec2(2.0, 2.0),
-        pos2(rect.right() - 2.0, rect.bottom() - LEGEND),
+    let (rect, response) = tile(ui, entry.button, size);
+    let stage = Rect::from_min_size(
+        rect.min + vec2(10.0, 10.0),
+        vec2(rect.width() * 0.46, rect.height() - 20.0),
     );
     ui.painter().rect_filled(stage, RADIUS, theme::NIGHT);
-    let inner = stage.shrink(16.0);
-    if creation == Creation::Earrings {
-        let grid = sample.pattern.grid();
-        for share in [0.28, 0.72] {
-            let center = pos2(
-                inner.left() + inner.width() * share,
-                inner.center().y + 10.0,
-            );
-            let half =
-                Rect::from_center_size(center, vec2(inner.width() * 0.42, inner.height() - 20.0));
-            let placement = Placement::fit(half, grid);
-            paint_hook(ui, placement.bounds(grid));
-            sample.paint_at(ui, shared, placement, stage);
-        }
-    } else if creation == Creation::Bracelet {
-        let grid = sample.pattern.grid();
-        let (_, height_mm) = grid.size_mm();
-        let mut placement = Placement::fit(inner, grid);
-        placement.pixels_per_mm = inner.height() * 2.6 / height_mm;
-        let bounds = placement.bounds(grid);
-        placement.origin = stage.center() - bounds.size() / 2.0;
-        sample.paint_at(ui, shared, placement, stage);
-    } else {
-        sample.paint(ui, shared, inner);
-    }
+    illustrate(ui, stage);
+    let left = stage.right() + 26.0;
+    let room = rect.right() - left - 24.0;
     let painter = ui.painter();
-    let left = rect.left() + 18.0;
+    let badge = Rect::from_min_size(pos2(left, rect.top() + 28.0), vec2(48.0, 48.0));
+    painter.rect_filled(badge, 12.0, theme::ACCENT_TINT);
     painter.text(
-        pos2(left, rect.bottom() - LEGEND + 28.0),
-        Align2::LEFT_CENTER,
-        name,
-        FontId::new(20.0, theme::semibold()),
-        theme::INK,
+        badge.center(),
+        Align2::CENTER_CENTER,
+        entry.icon,
+        FontId::proportional(28.0),
+        theme::ACCENT,
     );
-    painter.text(
-        pos2(left, rect.bottom() - LEGEND + 53.0),
-        Align2::LEFT_CENTER,
-        shared.creation_hint(creation),
+    let title = painter.layout(
+        entry.title.to_owned(),
+        FontId::new(26.0, theme::display()),
+        theme::INK,
+        room,
+    );
+    let mut top = badge.bottom() + 14.0;
+    let title_height = title.size().y;
+    painter.galley(pos2(left, top), title, theme::INK);
+    top += title_height + 6.0;
+    let hint = painter.layout(
+        entry.hint.to_owned(),
         FontId::proportional(16.0),
         theme::INK_SOFT,
+        room,
     );
+    painter.galley(pos2(left, top), hint, theme::INK_SOFT);
+    let label = format!("{}  {}", entry.button, icon::ARROW_RIGHT);
+    let text = painter.layout_no_wrap(label, FontId::new(17.0, theme::semibold()), Color32::WHITE);
+    let button = Rect::from_min_size(
+        pos2(left, rect.bottom() - 28.0 - theme::CONTROL_HEIGHT),
+        vec2(text.size().x + 40.0, theme::CONTROL_HEIGHT),
+    );
+    let fill = if response.hovered() {
+        theme::ACCENT_DEEP
+    } else {
+        theme::ACCENT
+    };
+    painter.rect_filled(button, RADIUS, fill);
+    painter.galley(button.center() - text.size() / 2.0, text, Color32::WHITE);
     response
 }
 
-fn paint_hook(ui: &Ui, work: Rect) {
-    let gold = Stroke::new(2.0, Color32::from_rgb(0xD9, 0xAE, 0x5F));
-    let top = work.center_top();
-    ui.painter().circle_stroke(top - vec2(0.0, 5.0), 5.0, gold);
-    let curve: Vec<_> = (0..=14)
-        .map(|step| {
-            let angle = std::f32::consts::PI * (step as f32 / 14.0);
-            top + vec2(8.0 - 8.0 * angle.cos(), -14.0 - 12.0 * angle.sin())
+fn drawing_in_progress() -> Pattern {
+    let (Ok(grid), Some(red), Some(light)) = (
+        Grid::new(Technique::BrickStitch, 11, 10),
+        find_in_catalog("DB0727").cloned(),
+        find_in_catalog("DB0200").cloned(),
+    ) else {
+        return Pattern::new(
+            Grid::new(Technique::Loom, 2, 2).expect("a tiny grid"),
+            Vec::new(),
+            vec![None; 4],
+        )
+        .expect("an empty pattern");
+    };
+    let (width, height) = grid.size_mm();
+    let slots = grid
+        .cells()
+        .map(|cell| {
+            let (x, y) = grid.bead_rect_mm(cell).center();
+            let x = (x / width - 0.5) * 2.6;
+            let y = (0.42 - y / height) * 2.6;
+            let inside = (x * x + y * y - 1.0).powi(3) - x * x * y.powi(3) <= 0.0;
+            let is_drawn = cell.row >= 2 || cell.column >= 3;
+            let is_shine = cell.row == 2 && cell.column == 7;
+            (inside && is_drawn).then_some(u16::from(is_shine))
         })
         .collect();
-    ui.painter().line(curve, gold);
+    Pattern::new(grid, vec![red, light], slots).expect("the slots exist")
+}
+
+fn side_tile(ui: &mut Ui, symbol: &str, title: Text, hint: Text, shared: &Shared) -> Response {
+    let title = shared.text(title);
+    let (rect, response) = tile(ui, title, vec2(ui.available_width(), 104.0));
+    let badge = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(72.0, 84.0));
+    let painter = ui.painter();
+    painter.rect_filled(badge, 6.0, theme::ACCENT_TINT);
+    painter.text(
+        badge.center(),
+        Align2::CENTER_CENTER,
+        symbol,
+        FontId::proportional(36.0),
+        theme::ACCENT,
+    );
+    let left = badge.right() + 14.0;
+    let room = rect.right() - left - 12.0;
+    painter.text(
+        pos2(left, rect.top() + 28.0),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::new(17.0, theme::semibold()),
+        theme::INK,
+    );
+    let hint = painter.layout(
+        shared.text(hint).to_owned(),
+        FontId::proportional(15.0),
+        theme::INK_SOFT,
+        room,
+    );
+    painter.galley(pos2(left, rect.top() + 44.0), hint, theme::INK_SOFT);
+    response
 }
 
 fn recent_tile(
@@ -483,38 +641,6 @@ fn recent_tile(
         theme::INK_SOFT,
     );
     response.on_hover_text(path.display().to_string())
-}
-
-fn rebuild_tile(ui: &mut Ui, shared: &Shared) -> Response {
-    let title = shared.text(Text::RebuildTitle);
-    let (rect, response) = tile(ui, title, vec2(ui.available_width(), 112.0));
-    let badge = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(72.0, 92.0));
-    let painter = ui.painter();
-    painter.rect_filled(badge, 6.0, theme::ACCENT_TINT);
-    painter.text(
-        badge.center(),
-        Align2::CENTER_CENTER,
-        icon::CAMERA,
-        FontId::proportional(38.0),
-        theme::ACCENT,
-    );
-    let left = badge.right() + 14.0;
-    let room = rect.right() - left - 12.0;
-    painter.text(
-        pos2(left, rect.top() + 28.0),
-        Align2::LEFT_CENTER,
-        title,
-        FontId::new(17.0, theme::semibold()),
-        theme::INK,
-    );
-    let hint = painter.layout(
-        shared.text(Text::RebuildHint).to_owned(),
-        FontId::proportional(15.0),
-        theme::INK_SOFT,
-        room,
-    );
-    painter.galley(pos2(left, rect.top() + 44.0), hint, theme::INK_SOFT);
-    response
 }
 
 fn on_night(ui: &mut Ui) {
@@ -600,8 +726,7 @@ mod tests {
     #[test]
     fn embedded_patterns_can_really_be_woven() {
         let home = HomeScreen::new();
-        let samples = home.samples.iter().map(|(_, sample)| sample);
-        for sample in samples.chain([&home.logo]) {
+        for sample in [&home.converted, &home.logo] {
             let is_blocked = check(&sample.pattern)
                 .iter()
                 .any(|issue| matches!(issue, Issue::LooseBeads(_) | Issue::EmptyLoomCells(_)));

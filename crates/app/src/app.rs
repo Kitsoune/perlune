@@ -14,6 +14,7 @@ use perlune_presence::Work;
 use crate::action::Action;
 use crate::beads::{BeadsScreen, dialog_buttons};
 use crate::create::CreateScreen;
+use crate::draw::DrawScreen;
 use crate::editor::EditorScreen;
 use crate::export_dialog::{Choice, ExportDialog};
 use crate::home::{HomeScreen, drop_overlay};
@@ -29,6 +30,7 @@ enum Screen {
     Home,
     Beads,
     Create(Box<CreateScreen>),
+    Draw(Box<DrawScreen>),
     Read(Box<ReadingScreen>),
     Edit(Box<EditorScreen>),
 }
@@ -95,7 +97,7 @@ impl PerluneApp {
         match &self.screen {
             Screen::Create(create) => create.is_computing(),
             Screen::Read(reading) => reading.is_computing(),
-            Screen::Home | Screen::Beads | Screen::Edit(_) => false,
+            Screen::Home | Screen::Beads | Screen::Draw(_) | Screen::Edit(_) => false,
         }
     }
 
@@ -125,7 +127,7 @@ impl PerluneApp {
             Screen::Read(_) => {
                 self.screen = Screen::Read(Box::new(ReadingScreen::new(ctx, photo, name)));
             }
-            Screen::Home | Screen::Beads | Screen::Edit(_) => {
+            Screen::Home | Screen::Beads | Screen::Draw(_) | Screen::Edit(_) => {
                 let mut create = CreateScreen::new(ctx, Creation::Earrings);
                 create.set_picture(ctx, photo, None, name);
                 self.screen = Screen::Create(Box::new(create));
@@ -161,6 +163,7 @@ impl PerluneApp {
             Screen::Home | Screen::Beads => Work::Idle,
             Screen::Read(_) => Work::PreparingPicture,
             Screen::Create(create) => woven(create.technique()),
+            Screen::Draw(draw) => woven(draw.technique()),
             Screen::Edit(editor) => woven(editor.pattern().technique()),
         });
     }
@@ -206,9 +209,10 @@ impl PerluneApp {
     fn perform(&mut self, ctx: &Context, action: Action) {
         match action {
             Action::Back => self.screen = Screen::Home,
-            Action::Create(creation) => {
-                self.screen = Screen::Create(Box::new(CreateScreen::new(ctx, creation)));
+            Action::StartFromImage => {
+                self.screen = Screen::Create(Box::new(CreateScreen::new(ctx, Creation::Earrings)));
             }
+            Action::Draw => self.screen = Screen::Draw(Box::new(DrawScreen::new())),
             Action::ReadBeadwork(photo, name) => {
                 self.screen = Screen::Read(Box::new(ReadingScreen::new(ctx, *photo, name)));
             }
@@ -488,6 +492,7 @@ impl eframe::App for PerluneApp {
             Screen::Home => self.home.show(ui, &mut self.shared),
             Screen::Beads => self.beads.show(ui, &mut self.shared),
             Screen::Create(create) => create.show(ui, &mut self.shared),
+            Screen::Draw(draw) => draw.show(ui, &mut self.shared),
             Screen::Read(reading) => reading.show(ui, &mut self.shared),
             Screen::Edit(editor) => editor.show(ui, &mut self.shared),
         };

@@ -26,6 +26,7 @@ use crate::widgets::{
 const REVEAL_SECONDS: f64 = 1.2;
 const CLOSEST_ZOOM: f32 = 90.0;
 const GUTTER: Vec2 = vec2(46.0, 28.0);
+const EMPTY_PLACE: Color32 = Color32::from_rgba_premultiplied(170, 170, 170, 170);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tool {
@@ -106,7 +107,11 @@ impl Facts {
             usage: pattern.usage(),
             issues: check(pattern),
             bead_count: pattern.bead_count(),
-            size_mm: pattern.worked_size_mm(),
+            size_mm: if pattern.bead_count() == 0 {
+                pattern.grid().size_mm()
+            } else {
+                pattern.worked_size_mm()
+            },
             starting_row: match pattern.technique() {
                 Technique::BrickStitch => starting_row(pattern),
                 Technique::Loom => None,
@@ -115,6 +120,9 @@ impl Facts {
     }
 
     fn blocking_cells(&self) -> Option<(&[Cell], Text, Text)> {
+        if self.bead_count == 0 {
+            return None;
+        }
         self.issues.iter().find_map(|issue| match issue {
             Issue::LooseBeads(cells) => {
                 Some((cells.as_slice(), Text::LooseBeads, Text::RemoveLooseBeads))
@@ -144,6 +152,7 @@ pub struct EditorScreen {
     color: Option<Slot>,
     marks: Marks,
     grid_lines: bool,
+    empty_cells: bool,
     numbers: bool,
     view: Option<Placement>,
     drag_start: Option<Pos2>,
@@ -163,6 +172,7 @@ impl EditorScreen {
     }
 
     pub fn opened(project: Project, name: String, path: Option<PathBuf>) -> Self {
+        let is_drawn = project.source.is_none();
         let editor = Editor::new(project.pattern);
         let facts = Facts::new(editor.pattern(), editor.revision());
         Self {
@@ -177,6 +187,7 @@ impl EditorScreen {
             tool: Tool::Brush,
             marks: Marks::Letters,
             grid_lines: false,
+            empty_cells: is_drawn,
             numbers: true,
             view: None,
             drag_start: None,
@@ -319,6 +330,7 @@ impl EditorScreen {
             .width(280.0)
             .show(|ui| {
                 checkbox(ui, &mut self.grid_lines, shared.text(Text::ShowGrid));
+                checkbox(ui, &mut self.empty_cells, shared.text(Text::ShowEmptyCells));
                 checkbox(ui, &mut self.numbers, shared.text(Text::ShowNumbers));
                 ui.separator();
                 ui.label(theme::strong(shared.text(Text::MarksTitle)));
@@ -381,7 +393,21 @@ impl EditorScreen {
         self.issue_notice(ui, shared);
         ui.add_space(4.0);
         let add = format!("{}  {}", icon::PLUS, shared.text(Text::AddColor));
-        if button(ui, &add).clicked() {
+        if self.color.is_none() && self.facts.usage.is_empty() {
+            Frame::new()
+                .fill(theme::ACCENT_TINT)
+                .corner_radius(RADIUS)
+                .inner_margin(16)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(theme::strong(shared.text(Text::FirstColorTitle)));
+                    ui.label(theme::soft(shared.text(Text::FirstColorHint)));
+                    ui.add_space(8.0);
+                    if primary_button(ui, &add, true).clicked() {
+                        self.picking = Some((Picking::NewColor, BeadPicker::default()));
+                    }
+                });
+        } else if button(ui, &add).clicked() {
             self.picking = Some((Picking::NewColor, BeadPicker::default()));
         }
         ui.spacing_mut().item_spacing.y = 4.0;
@@ -535,17 +561,21 @@ impl EditorScreen {
                 self.marks
             },
             grid_lines: self.grid_lines,
+            empty_cells: self.empty_cells.then_some(EMPTY_PLACE),
             revealed,
             focus: self.focus,
         };
         let pattern = self.editor.pattern();
         let revision = self.editor.revision();
+        if self.empty_cells {
+            painter.rect_filled(view.bounds(&grid), 4.0, theme::SURFACE.gamma_multiply(0.45));
+        }
         self.painter
             .paint(&painter, &shared.art, pattern, revision, view, look);
         if self.numbers {
             paint_numbers(&painter, pattern, view, area);
         }
-        if let Some((cells, _, _)) = self.facts.blocking_cells() {
+        if let Some((cells, Text::LooseBeads, _)) = self.facts.blocking_cells() {
             circle_cells(&painter, pattern, view, cells, theme::ACCENT, true);
         }
         circle_cells(&painter, pattern, view, &self.selection, theme::INK, false);

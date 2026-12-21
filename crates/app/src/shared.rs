@@ -102,15 +102,6 @@ impl Shared {
         })
     }
 
-    pub fn creation_hint(&self, creation: Creation) -> &'static str {
-        self.text(match creation {
-            Creation::Earrings => Text::EarringsHint,
-            Creation::Bracelet => Text::BraceletHint,
-            Creation::Brooch => Text::BroochHint,
-            Creation::Custom => Text::CustomHint,
-        })
-    }
-
     pub fn size_name(&self, creation: Creation, size: Size) -> &'static str {
         self.text(match (creation, size) {
             (Creation::Bracelet, Size::Small) => Text::SizeNarrow,
@@ -237,13 +228,28 @@ impl Shared {
     }
 
     pub fn beads(&self, count: usize) -> String {
-        let unit = if count > 1 { Text::Beads } else { Text::Bead };
+        let unit = if self.is_plural(count) {
+            Text::Beads
+        } else {
+            Text::Bead
+        };
         format!("{} {}", self.integer(count), self.text(unit))
     }
 
     pub fn colors(&self, count: usize) -> String {
-        let unit = if count > 1 { Text::Colors } else { Text::Color };
+        let unit = if self.is_plural(count) {
+            Text::Colors
+        } else {
+            Text::Color
+        };
         format!("{count} {}", self.text(unit))
+    }
+
+    fn is_plural(&self, count: usize) -> bool {
+        match self.language() {
+            Language::French => count > 1,
+            Language::English => count != 1,
+        }
     }
 
     pub fn grams(&self, grams: f32) -> String {

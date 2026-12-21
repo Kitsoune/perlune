@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
-use perlune_core::format::Creation;
 use perlune_core::project::Project;
 
 pub enum Action {
-    Create(Creation),
+    StartFromImage,
+    Draw,
     RebuildFromPhoto,
     ReadBeadwork(Box<perlune_core::photo::Photo>, String),
     Back,

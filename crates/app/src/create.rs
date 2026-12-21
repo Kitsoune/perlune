@@ -33,7 +33,7 @@ use crate::worker::{BandPlan, Job, Outcome, Worker};
 
 const SIDE_PANEL: f32 = 400.0;
 const POINTS_PER_MM: f32 = 96.0 / 25.4;
-const FREE_LIMITS: (usize, usize) = (30, 40);
+const FREE_LIMITS: (usize, usize) = (15, 40);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -851,7 +851,12 @@ impl Picture {
     }
 }
 
-fn actual_size_frame(ui: &Ui, shared: &Shared, area: Rect, size_mm: (f32, f32)) -> Option<Rect> {
+pub fn actual_size_frame(
+    ui: &Ui,
+    shared: &Shared,
+    area: Rect,
+    size_mm: (f32, f32),
+) -> Option<Rect> {
     const LARGEST: f32 = 200.0;
     const NARROWEST: f32 = 116.0;
     let size = vec2(size_mm.0, size_mm.1) * POINTS_PER_MM;
@@ -880,7 +885,7 @@ fn actual_size_frame(ui: &Ui, shared: &Shared, area: Rect, size_mm: (f32, f32)) 
     Some(inner)
 }
 
-fn caption(ui: &Ui, area: Rect, text: &str) {
+pub fn caption(ui: &Ui, area: Rect, text: &str) {
     ui.painter().text(
         area.center_bottom(),
         Align2::CENTER_BOTTOM,
@@ -970,7 +975,7 @@ pub fn message_in(ui: &Ui, area: Rect, message: &str) {
     ui.painter().galley(position, galley, theme::INK);
 }
 
-fn technique_sample(ui: &mut Ui, shared: &Shared, technique: Technique) {
+pub fn technique_sample(ui: &mut Ui, shared: &Shared, technique: Technique) {
     let (rect, _) = ui.allocate_exact_size(vec2(72.0, 56.0), Sense::hover());
     let columns = 4;
     let rows = rows_for_columns(technique, columns, rect.width() / rect.height());

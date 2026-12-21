@@ -19,6 +19,7 @@ fn has_loose_beads(pattern: &Pattern) -> bool {
 fn earrings_are_created_in_a_few_clicks() {
     let mut workshop = Workshop::open("earrings");
     assert!(workshop.has("Que voulez-vous créer"));
+    workshop.click("Partir d'une image");
     workshop.click("Boucles d'oreilles");
     assert!(workshop.has("Continuer"));
     workshop.create_default_pattern();
@@ -38,6 +39,7 @@ fn earrings_are_created_in_a_few_clicks() {
 #[test]
 fn bracelets_are_full_bands_for_the_loom() {
     let mut workshop = Workshop::open("bracelet");
+    workshop.click("Partir d'une image");
     workshop.click("Bracelet");
     workshop.reach_motif_step();
     workshop.click_when_enabled("Créer le patron");
@@ -51,6 +53,7 @@ fn bracelets_are_full_bands_for_the_loom() {
 #[test]
 fn every_style_respects_the_chosen_format() {
     let mut workshop = Workshop::open("styles");
+    workshop.click("Partir d'une image");
     workshop.click("Broche");
     workshop.click("Petite");
     workshop.reach_motif_step();
@@ -153,6 +156,7 @@ fn finished_beadwork_is_turned_back_into_a_pattern() {
 fn a_photo_of_beadwork_is_read_instead_of_redrawn() {
     let mut workshop = Workshop::open("beaded");
     let (path, _) = beadwork_photo(&workshop);
+    workshop.click("Partir d'une image");
     workshop.click("Boucles d'oreilles");
     workshop.click("Continuer");
     workshop.open_file(&path);
@@ -282,4 +286,58 @@ fn escape_closes_menus_and_dialogs() {
         workshop.settle();
         assert!(!workshop.has(content), "{opener} closes");
     }
+}
+
+#[test]
+fn a_pattern_is_drawn_by_hand_from_a_blank_grid() {
+    let mut workshop = Workshop::open("drawing");
+    workshop.click("Commencer à dessiner");
+    assert!(workshop.has("Nouvelle grille"));
+    workshop.click("Boucles d'oreilles");
+    workshop.click("Métier à tisser");
+    workshop.click("Commencer à dessiner");
+    let blank = workshop.project();
+    let grid = blank.pattern.grid();
+    assert_eq!(
+        (grid.technique(), grid.columns(), grid.rows()),
+        (Technique::Loom, 15, 30)
+    );
+    assert_eq!(blank.pattern.bead_count(), 0);
+    assert!(blank.source.is_none());
+    assert!(workshop.has("Choisissez vos couleurs"));
+    workshop.click("Ajouter une couleur");
+    workshop
+        .harness
+        .get_by_role(egui::accesskit::Role::TextInput)
+        .focus();
+    workshop.harness.run_steps(2);
+    workshop.harness.event(Event::Text("723".to_owned()));
+    workshop.settle();
+    workshop.click("DB0723");
+    workshop.drag(pos2(560.0, 300.0), pos2(640.0, 520.0));
+    let painted = workshop.project().pattern;
+    assert!(painted.bead_count() > 0);
+    assert!(painted.palette().iter().all(|bead| bead.code == "DB0723"));
+    workshop.harness.key_press(egui::Key::F);
+    workshop.settle();
+    workshop.press(pos2(520.0, 700.0), true);
+    workshop.press(pos2(520.0, 700.0), false);
+    workshop.settle();
+    let filled = workshop.project().pattern;
+    assert_eq!(filled.bead_count(), filled.grid().len());
+    workshop
+        .harness
+        .key_press_modifiers(Modifiers::COMMAND, egui::Key::Z);
+    workshop.settle();
+    assert_eq!(workshop.project().pattern.beads(), painted.beads());
+    let path = workshop.folder.join("dessin.perlune");
+    workshop.project().save(&path).unwrap();
+    workshop.open_file(&path);
+    assert_eq!(workshop.project().pattern, painted);
+    let options = perlune_export::PngOptions {
+        pixels_per_mm: 8.0,
+        marks: perlune_export::Marks::Letters,
+        numbers: true,
+    };
+    assert!(!perlune_export::png(&painted, &options).unwrap().is_empty());
 }

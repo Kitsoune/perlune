@@ -31,6 +31,7 @@ Perlune computes the chart instead. Every cell is a bead that exists, sits where
   <img src="docs/images/home.png" alt="The home screen of Perlune" width="100%">
 </p>
 
+- **Two ways to create.** Turn a picture into a pattern, or draw your own on a blank brick stitch or loom grid, bead by bead.
 - **Starts from the object.** Earrings up to 15 × 30 beads, bracelets, brooches in three sizes, or your own dimensions.
 - **Finds the subject.** Automatic detection, then brush, eraser, lasso, polygon, magic wand and area tools to correct it.
 - **Keeps the essentials.** Outline, eyes and key details, with few colors. Three styles side by side, and a manual mode.
@@ -80,9 +81,21 @@ There is also a portable version: a single file, nothing to install. The files a
   <img src="docs/images/editor.png" alt="The pattern editor" width="100%">
 </p>
 
+**From a picture**
+
 1. **Choose** what you want to make.
 2. **Add a picture** and correct the selection if needed.
 3. **Pick** the result you like best, then retouch it and print it.
+
+**Free drawing**
+
+1. **Choose** the technique and the size in beads, or start from earrings, a brooch or a bracelet.
+2. **Add colors** from your bead library and paint the grid with the brush, the fill and the eraser.
+3. **Save, print or export** it like any other pattern.
+
+<p align="center">
+  <img src="docs/images/drawing.png" alt="Drawing a pattern by hand on a blank grid" width="100%">
+</p>
 
 The wheel zooms, the right button moves the view, `Ctrl+Z` undoes.
 

@@ -4,6 +4,7 @@ mod bead_art;
 mod beads;
 mod create;
 mod cutout;
+mod draw;
 mod editor;
 mod export_dialog;
 mod home;

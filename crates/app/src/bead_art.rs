@@ -139,6 +139,7 @@ impl Placement {
 pub struct Look {
     pub marks: Marks,
     pub grid_lines: bool,
+    pub empty_cells: Option<Color32>,
     pub revealed: f32,
     pub focus: Option<Slot>,
 }
@@ -148,6 +149,7 @@ impl Default for Look {
         Self {
             marks: Marks::None,
             grid_lines: false,
+            empty_cells: None,
             revealed: 1.0,
             focus: None,
         }
@@ -269,6 +271,11 @@ fn paint_bead_mesh(
             break;
         }
         let Some(slot) = pattern.slot_at(cell) else {
+            if let Some(ghost) = look.empty_cells {
+                let rect = placement.rect(grid.bead_rect_mm(cell));
+                let tile = BeadArt::tile(Sheen::Matte, grid.technique(), false);
+                push_quad(&mut mesh, rect, tile, ghost);
+            }
             continue;
         };
         let (color, sheen) = looks[usize::from(slot)];

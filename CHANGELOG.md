@@ -2,6 +2,18 @@
 
 All notable changes to Perlune are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - Unreleased
+
+### Added
+
+- Free drawing: a blank brick stitch or loom grid sized in beads, with earrings, brooch and bracelet sizes as optional starting points. Colors come from the bead library, and the pattern is saved, reopened and exported like any other.
+- The editor shows the empty places of a hand-drawn grid, and the Display menu can show or hide them.
+
+### Changed
+
+- The home screen offers two ways to create, from a picture or by drawing, with recent patterns, the bead library and pattern recovery below.
+- The free format of the picture path now starts at 15 beads wide.
+
 ## [0.2.3] - 2026-12-21
 
 ### Changed
