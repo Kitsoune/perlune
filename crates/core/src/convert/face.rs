@@ -4,6 +4,7 @@ use super::labels::{Label, LabelMap, Region};
 use crate::color::{Lab, delta_e};
 
 const DARKEST_SKIN: f32 = 42.0;
+const LOWEST_EYE_TOP: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Face {
@@ -90,7 +91,7 @@ fn resemblance(map: &LabelMap, first: &Region, second: &Region) -> Option<f32> {
     let room = apart / (large as f32).sqrt();
     let is_plausible = likeness > 0.45
         && slope < 0.3
-        && height < 0.62
+        && (LOWEST_EYE_TOP..0.62).contains(&height)
         && room > 1.5
         && apart < map.width as f32 * 0.65;
     is_plausible.then(|| {

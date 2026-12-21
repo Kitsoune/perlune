@@ -120,6 +120,7 @@ pub(super) fn miniature(
     }
     let mut slots = scene.assign(&votes, &occupied, &pins, approach);
     scene.merge_small_patches(&mut slots, &pins, approach.smallest_patch);
+    scene.blend_stray_shades(&mut slots, &pins);
     let gaps = if approach.detail > 0.0 {
         scene.keep_pieces_apart(&mut slots, &votes, &pins, phase)
     } else {
@@ -257,10 +258,7 @@ impl Scene<'_> {
 
     fn limb_cells(&self, phase: (f32, f32)) -> Vec<(usize, Label)> {
         const SMALLEST_SHARE: f32 = 0.05;
-        let Some((zones, _)) = &self.map.outlined else {
-            return Vec::new();
-        };
-        if self.map.limbs.is_empty() {
+        if !self.map.limbs.contains(&true) {
             return Vec::new();
         }
         self.cells
@@ -279,7 +277,7 @@ impl Scene<'_> {
                             continue;
                         }
                         let pixel = y as usize * self.map.width + x as usize;
-                        if zones[pixel].is_some_and(|zone| self.map.limbs.contains(&zone)) {
+                        if self.map.limbs[pixel] {
                             count += 1;
                             limb = self.map.labels[pixel];
                         }
@@ -900,6 +898,44 @@ impl Scene<'_> {
             }
             for (index, around) in merged {
                 slots[index] = Some(around);
+            }
+        }
+    }
+
+    fn blend_stray_shades(&self, slots: &mut [Option<Slot>], pins: &[Option<Label>]) {
+        const ROUNDS: usize = 2;
+        const CLOSE: f32 = 25.0;
+        for _ in 0..ROUNDS {
+            let changes: Vec<(usize, Slot)> = (0..slots.len())
+                .filter(|&index| pins[index].is_none())
+                .filter_map(|index| {
+                    let own = slots[index]?;
+                    let mut counts = vec![0_usize; self.map.colors.len()];
+                    for near in self.neighbor_indices(self.cells[index]) {
+                        if let Some(slot) = slots[near] {
+                            counts[usize::from(slot)] += 1;
+                        }
+                    }
+                    if counts[usize::from(own)] > 1 {
+                        return None;
+                    }
+                    let color = self.map.colors[usize::from(own)];
+                    (0..)
+                        .zip(&counts)
+                        .filter(|&(other, &count)| other != own && count >= 2)
+                        .map(|(other, _)| {
+                            (other, delta_e(color, self.map.colors[usize::from(other)]))
+                        })
+                        .filter(|&(_, gap)| gap < CLOSE)
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(other, _)| (index, other))
+                })
+                .collect();
+            if changes.is_empty() {
+                break;
+            }
+            for (index, slot) in changes {
+                slots[index] = Some(slot);
             }
         }
     }

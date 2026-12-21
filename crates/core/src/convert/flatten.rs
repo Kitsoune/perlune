@@ -9,6 +9,8 @@ const SPECK_SHARE: f32 = 0.12;
 const LINE_SHARE: f32 = 0.11;
 const BLUR_SHARE: f32 = 0.12;
 const LIMB_SHARE: f32 = 0.15;
+const SLENDER_SHARE: f32 = 0.45;
+const SMALLEST_SLENDER_SHARE: f32 = 0.6;
 const SHADOW_SHARPNESS: f32 = 0.75;
 
 pub(super) struct Canvas {
@@ -18,7 +20,7 @@ pub(super) struct Canvas {
     pub weights: Vec<f32>,
     pub zones: Vec<Option<u32>>,
     pub touching: HashSet<(u32, u32)>,
-    pub limbs: Vec<u32>,
+    pub limbs: Vec<bool>,
 }
 
 struct Steps {
@@ -51,12 +53,19 @@ impl Canvas {
             .into_keys()
             .map(|(a, b)| (a as u32, b as u32))
             .collect();
-        let limbs = self.erase_lines(
-            &mut zones,
-            reach,
-            (bead_side * bead_side * LIMB_SHARE) as usize,
+        let smallest_limb = (bead_side * bead_side * LIMB_SHARE) as usize;
+        let lines = self.erase_lines(&mut zones, reach, smallest_limb);
+        let slender = self.slender_parts(
+            &zones,
+            (bead_side * SLENDER_SHARE).round().max(1.0) as usize,
+            (bead_side * bead_side * SMALLEST_SLENDER_SHARE) as usize,
         );
-        self.limbs = limbs.into_iter().map(|zone| zone as u32).collect();
+        self.limbs = zones
+            .of_pixel
+            .iter()
+            .zip(slender)
+            .map(|(zone, is_slender)| is_slender || zone.is_some_and(|zone| lines.contains(&zone)))
+            .collect();
         self.zones = zones
             .of_pixel
             .iter()
@@ -322,7 +331,7 @@ impl Canvas {
         }
     }
 
-    fn erase_lines(&self, zones: &mut Zones, reach: usize, smallest_limb: usize) -> Vec<usize> {
+    fn thick_parts(&self, zones: &Zones, reach: usize) -> Vec<bool> {
         let depths = self.depths(zones);
         let mut is_thick = vec![false; self.pixels.len()];
         for (index, &depth) in depths.iter().enumerate() {
@@ -341,6 +350,56 @@ impl Canvas {
                 }
             }
         }
+        is_thick
+    }
+
+    fn slender_parts(&self, zones: &Zones, reach: usize, smallest: usize) -> Vec<bool> {
+        let is_thick = self.thick_parts(zones, reach);
+        let mut slender = vec![false; self.pixels.len()];
+        let mut seen = vec![false; self.pixels.len()];
+        for start in 0..self.pixels.len() {
+            if seen[start] || is_thick[start] || zones.of_pixel[start].is_none() {
+                continue;
+            }
+            let zone = zones.of_pixel[start];
+            let mut part = vec![start];
+            seen[start] = true;
+            let mut position = 0;
+            while position < part.len() {
+                for near in self.neighbors(part[position]) {
+                    if !seen[near] && !is_thick[near] && zones.of_pixel[near] == zone {
+                        seen[near] = true;
+                        part.push(near);
+                    }
+                }
+                position += 1;
+            }
+            if part.len() < smallest {
+                continue;
+            }
+            let (mut edge, mut open) = (0, 0);
+            for &pixel in &part {
+                let outside: Vec<usize> = self
+                    .neighbors(pixel)
+                    .filter(|&near| is_thick[near] || zones.of_pixel[near] != zone)
+                    .collect();
+                if outside.is_empty() {
+                    continue;
+                }
+                edge += 1;
+                open += usize::from(outside.iter().any(|&near| zones.of_pixel[near].is_none()));
+            }
+            if open * 3 >= edge {
+                for pixel in part {
+                    slender[pixel] = true;
+                }
+            }
+        }
+        slender
+    }
+
+    fn erase_lines(&self, zones: &mut Zones, reach: usize, smallest_limb: usize) -> Vec<usize> {
+        let mut is_thick = self.thick_parts(zones, reach);
         let limbs = self.limbs(zones, &is_thick, smallest_limb);
         for (index, zone) in zones.of_pixel.iter().enumerate() {
             if zone.is_some_and(|zone| limbs.contains(&zone)) {

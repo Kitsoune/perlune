@@ -38,7 +38,7 @@ pub(super) struct LabelMap {
     pub outlined: Option<Outlines>,
     pub flat: Vec<Option<Lab>>,
     pub weights: Vec<f32>,
-    pub limbs: Vec<u32>,
+    pub limbs: Vec<bool>,
 }
 
 #[derive(Clone, Debug)]

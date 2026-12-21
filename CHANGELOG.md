@@ -12,6 +12,9 @@ All notable changes to Perlune are listed here. Versions follow [Semantic Versio
 - The isolation step of the reading explains how to keep light beads on a light background.
 - When two separate shapes of the same color touch, the smaller one keeps its beads, so a pompom stays visible next to a beard.
 - Eyes up to four beads large keep a dark pupil, so a cat 15 beads wide no longer has blank green eyes.
+- Slender parts sticking out of a subject, such as arms, keep their beads at small sizes, so a waving hand stays attached to its arm.
+- Dark details at the very top of a subject, such as jewels on a crown, are no longer taken for eyes.
+- Lone beads in a shade close to their neighbors take the neighbors' color, so shaded photos give fewer stray beads.
 - The free format starts at 15 beads wide and brooches start at the small size (20 wide), instead of about 900 beads.
 
 ## [0.2.2] - 2026-12-20
