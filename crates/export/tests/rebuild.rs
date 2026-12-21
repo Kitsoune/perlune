@@ -42,7 +42,22 @@ fn known_work(technique: Technique) -> Pattern {
 
 fn photographed(pattern: &Pattern, degrees: f32, pixels_per_mm: f32, noise: f32) -> RgbaImage {
     const MARGIN: f32 = 1.25;
-    let flat = render_beads(pattern, pixels_per_mm).unwrap();
+    let mut flat = render_beads(pattern, pixels_per_mm).unwrap();
+    for cell in pattern.grid().cells() {
+        let rect = pattern.grid().bead_rect_mm(cell);
+        let (center_x, _) = rect.center();
+        let streak_x = ((center_x - rect.width * 0.05) * pixels_per_mm) as u32
+            ..=((center_x + rect.width * 0.05) * pixels_per_mm) as u32;
+        let streak_y = ((rect.y + rect.height * 0.25) * pixels_per_mm) as u32
+            ..=((rect.y + rect.height * 0.75) * pixels_per_mm) as u32;
+        for y in streak_y {
+            for x in streak_x.clone() {
+                if x < flat.width() && y < flat.height() && flat.get_pixel(x, y)[3] > 128 {
+                    flat.put_pixel(x, y, Rgba([250, 250, 250, 255]));
+                }
+            }
+        }
+    }
     let (width, height) = (flat.width() as f32, flat.height() as f32);
     let (sin, cos) = degrees.to_radians().sin_cos();
     let visible = |x: i32, y: i32| {
@@ -263,4 +278,18 @@ fn lighting_and_shadows_do_not_change_the_colors_read() {
         assert!(agreement > 0.95, "{name}: {agreement}");
         assert_eq!(colors, work.usage().len(), "{name}");
     }
+}
+
+#[test]
+fn light_gray_beads_without_white_are_not_brightened() {
+    let white_work = known_work(Technique::BrickStitch);
+    let grid = *white_work.grid();
+    let slots = grid.cells().map(|cell| white_work.slot_at(cell)).collect();
+    let codes = ["DB0010", "DB0357", "DB0723", "DB0724", "DB0651"];
+    let work = Pattern::new(grid, beads(&codes), slots).unwrap();
+    let photo = photographed(&work, 2.0, 14.0, 4.0);
+    let found = estimate(&photo).expect("a lattice is found");
+    let rebuilt = rebuild(&photo, &found.lattice, catalog(), 6).unwrap();
+    let agreement = agreement_within(&work, &rebuilt.pattern, 8.0);
+    assert!(agreement > 0.95, "{agreement}");
 }

@@ -666,7 +666,7 @@ pub fn rebuild(
             .collect()
     };
     let read = read_all(NO_GAIN);
-    let read = match white_gains(&read) {
+    let read = match white_gains(&read, highlight(image)) {
         Some(gains) => read_all(gains),
         None => read,
     };
@@ -732,7 +732,26 @@ pub fn rebuild(
 
 const NO_GAIN: [f32; 3] = [1.0, 1.0, 1.0];
 
-fn white_gains(read: &[ReadBead]) -> Option<[f32; 3]> {
+fn luminance(linear: [f32; 3]) -> f32 {
+    0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+}
+
+fn highlight(image: &RgbaImage) -> f32 {
+    const SHARE: f32 = 0.99;
+    let mut values: Vec<f32> = image
+        .pixels()
+        .filter(|pixel| pixel[3] >= 128)
+        .map(|pixel| luminance(Rgb::new(pixel[0], pixel[1], pixel[2]).to_linear()))
+        .collect();
+    if values.is_empty() {
+        return 1.0;
+    }
+    let index = ((values.len() - 1) as f32 * SHARE) as usize;
+    *values.select_nth_unstable_by(index, f32::total_cmp).1
+}
+
+fn white_gains(read: &[ReadBead], highlight: f32) -> Option<[f32; 3]> {
+    const HEADROOM: f32 = 1.25;
     const NEUTRAL: f32 = 24.0;
     const PALEST: f32 = 50.0;
     const NEAR_TOP: f32 = 8.0;
@@ -761,11 +780,13 @@ fn white_gains(read: &[ReadBead]) -> Option<[f32; 3]> {
     let count = whites.len() as f32;
     let target = WHITE.to_linear();
     let mean = sum.map(|total| total / count);
-    let luminance = |rgb: [f32; 3]| 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-    let exposure = (luminance(target) / luminance(mean).max(1e-3))
-        .clamp(1.0 / LARGEST_EXPOSURE, LARGEST_EXPOSURE);
+    let brightest_allowed = (HEADROOM / highlight.max(1e-3)).max(1.0);
+    let wanted = luminance(target) / luminance(mean).max(1e-3);
+    let exposure = wanted
+        .clamp(1.0 / LARGEST_EXPOSURE, LARGEST_EXPOSURE)
+        .min(brightest_allowed);
     let gains: [f32; 3] = std::array::from_fn(|channel| {
-        let balance = target[channel] / mean[channel].max(1e-3) / exposure;
+        let balance = target[channel] / mean[channel].max(1e-3) / wanted;
         exposure * balance.clamp(1.0 / LARGEST_CAST, LARGEST_CAST)
     });
     Some(gains)
