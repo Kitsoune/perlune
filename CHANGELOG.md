@@ -11,6 +11,8 @@ All notable changes to Perlune are listed here. Versions follow [Semantic Versio
 - Shaded beads along the outline of the work are read as their real color instead of a darker one.
 - The isolation step of the reading explains how to keep light beads on a light background.
 - When two separate shapes of the same color touch, the smaller one keeps its beads, so a pompom stays visible next to a beard.
+- Eyes up to four beads large keep a dark pupil, so a cat 15 beads wide no longer has blank green eyes.
+- The free format starts at 15 beads wide and brooches start at the small size (20 wide), instead of about 900 beads.
 
 ## [0.2.2] - 2026-12-20
 

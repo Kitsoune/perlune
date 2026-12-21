@@ -11,7 +11,7 @@ use egui_phosphor::regular as icon;
 use perlune_core::bead::{Bead, find_in_catalog};
 use perlune_core::convert::{Conversion, ConversionError, Recipe, Style, Tuning};
 use perlune_core::format::{
-    Creation, Format, LONGEST_BAND_MM, Limits, SHORTEST_BAND_MM, Size, band_rows, fit, soften,
+    Creation, Format, LONGEST_BAND_MM, Limits, SHORTEST_BAND_MM, band_rows, fit, soften,
 };
 use perlune_core::mask::Mask;
 use perlune_core::photo::{Adjustments, Photo};
@@ -128,7 +128,7 @@ pub struct CreateScreen {
 
 impl CreateScreen {
     pub fn new(ctx: &Context, creation: Creation) -> Self {
-        let format = Format::new(creation, Size::Classic);
+        let format = Format::new(creation, creation.usual_size());
         let technique = creation.usual_technique();
         Self {
             picture: None,
@@ -401,7 +401,7 @@ impl CreateScreen {
     }
 
     fn choose_creation(&mut self, creation: Creation) {
-        self.format = Format::new(creation, Size::Classic);
+        self.format = Format::new(creation, creation.usual_size());
         self.technique = creation.usual_technique();
         self.max_colors = self.format.limits(self.technique).colors;
         self.share = 1.0;

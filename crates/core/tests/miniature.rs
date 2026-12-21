@@ -123,6 +123,28 @@ fn recognition_keeps_both_eyes_of_the_nutcracker() {
 }
 
 #[test]
+fn small_animal_eyes_keep_a_dark_pupil_at_every_handmade_width() {
+    let image = drawing("cat");
+    let recipe = Recipe::preset(Style::Recognition, 6);
+    for columns in 11..=15 {
+        let aspect = image.width() as f32 / image.height() as f32;
+        let rows = perlune_core::format::rows_for(Technique::BrickStitch, columns, aspect);
+        let grid = Grid::new(Technique::BrickStitch, columns, rows).unwrap();
+        let pattern = convert(&image, grid, catalog(), &recipe).unwrap().pattern;
+        let middle = grid.size_mm().0 / 2.0;
+        let pupils = dark_beads(&pattern, 0.2..0.55);
+        let left = pupils
+            .iter()
+            .filter(|&&cell| grid.bead_rect_mm(cell).center().0 < middle)
+            .count();
+        assert!(
+            left >= 1 && pupils.len() > left,
+            "{columns} wide: {pupils:?}"
+        );
+    }
+}
+
+#[test]
 fn front_facing_subjects_become_symmetric() {
     for name in ["nutcracker", "cat", "owl"] {
         for technique in TECHNIQUES {

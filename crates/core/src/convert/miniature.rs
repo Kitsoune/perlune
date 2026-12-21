@@ -13,6 +13,7 @@ const ROUNDS: usize = 10;
 const PHASES: [f32; 5] = [0.0, -0.25, 0.25, -0.5, 0.5];
 const CLEAR_WIN: f32 = 0.6;
 const LARGEST_SINGLE_EYE: f32 = 1.4;
+const LARGEST_PINNED_EYE: f32 = 4.0;
 const EDGE_COVERAGE: f32 = 0.97;
 const MISSING_COLOR: f32 = 12.0;
 const STRADDLE_SHARE: f32 = 0.2;
@@ -101,7 +102,7 @@ pub(super) fn miniature(
         face,
         eyes: Vec::new(),
     };
-    if face.is_some_and(|face| face.eye_area < bead_area * LARGEST_SINGLE_EYE) {
+    if face.is_some_and(|face| face.eye_area < bead_area * LARGEST_PINNED_EYE) {
         scene.eyes = scene.eye_cells();
         let drawn = scene.mark_cells(&marks);
         scene.eyes.extend(drawn);

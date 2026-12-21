@@ -46,6 +46,13 @@ impl Creation {
         }
     }
 
+    pub fn usual_size(self) -> Size {
+        match self {
+            Self::Brooch => Size::Small,
+            Self::Earrings | Self::Bracelet | Self::Custom => Size::Classic,
+        }
+    }
+
     pub fn usual_technique(self) -> Technique {
         match self {
             Self::Bracelet => Technique::Loom,
@@ -93,7 +100,7 @@ impl Format {
         width_over_height: f32,
         proportions: f32,
     ) -> (usize, usize) {
-        const FREE_SIZE: (usize, usize) = (30, 40);
+        const FREE_SIZE: (usize, usize) = (15, 40);
         let limits = self.limits(technique);
         let aspect = soften(width_over_height, proportions);
         match self.creation {
@@ -169,6 +176,18 @@ mod tests {
     fn earrings_stay_within_15_by_30() {
         let limits = Format::new(Creation::Earrings, Size::Classic).limits(Technique::BrickStitch);
         assert_eq!((limits.columns, limits.rows), (15, 30));
+    }
+
+    #[test]
+    fn first_suggestions_stay_at_handmade_sizes() {
+        for creation in [Creation::Custom, Creation::Brooch] {
+            let format = Format::new(creation, creation.usual_size());
+            let (columns, rows) = format.suggest(Technique::BrickStitch, 1.0, 0.7);
+            assert!(
+                columns <= 20 && columns * rows <= 520,
+                "{creation:?} {columns}x{rows}"
+            );
+        }
     }
 
     #[test]
